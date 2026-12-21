@@ -46,12 +46,11 @@ class AllOutcomeTests(unittest.TestCase):
         slots[4].update(send_state="scheduler_miss", t_send_ms=None, send_lag_ms=None)
         metrics, _ = run_metrics(slots, [], [], 100, 5000)
         self.assertEqual(metrics["U_pct"], 80)
-        self.assertEqual(metrics["scheduler_miss_pct"], 20)
+        self.assertNotIn("scheduler_miss_pct", metrics)
         self.assertEqual(metrics["accepted_sends"], 2)
         self.assertEqual(metrics["unanswered_sent_pct"], 50)
         metrics, _ = run_metrics(slots[4:], [], [], 100, 5000)
         self.assertIsNone(metrics["unanswered_sent_pct"])
-        self.assertIsNone(metrics["p95_lag_ms"])
 
     # Compute checkpoint.
     def checkpoint(self):
@@ -181,12 +180,14 @@ class AllOutcomeTests(unittest.TestCase):
         )
         with (output / "runs.csv").open() as handle:
             runs = list(csv.DictReader(handle))
+        for name in ("report.md", "runs.csv", "rtt.csv", "analysis.json"):
+            text = (output / name).read_text().lower()
+            self.assertNotIn("lag", text)
+            self.assertNotIn("scheduler_miss", text)
+            self.assertNotIn("scheduler miss", text)
         for run in runs:
             for field in (
-                "scheduler_miss_pct",
                 "unanswered_sent_pct",
-                "p95_lag_ms",
-                "p99_lag_ms",
             ):
                 self.assertEqual(run[field] == "NA", run["status"] != "complete")
         self.assertEqual(result["planned_slots"], 28800)

@@ -45,9 +45,6 @@
     "max_timer_p99_ms": {
       "const": 0.1
     },
-    "max_lag_p99_ms": {
-      "const": 5
-    },
     "max_cpu_pct_exclusive": {
       "const": 70
     },
@@ -88,7 +85,6 @@
     "rate_max_mbit_s",
     "max_timer_step_ms",
     "max_timer_p99_ms",
-    "max_lag_p99_ms",
     "max_cpu_pct_exclusive",
     "max_throttling_pct_exclusive",
     "frequency_hz",

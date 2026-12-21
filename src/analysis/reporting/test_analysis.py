@@ -321,14 +321,14 @@ class SeriesTests(unittest.TestCase):
             with (directory / "derived/runs.csv").open() as handle:
                 result = {r["run_id"]: r for r in csv.DictReader(handle)}
             mixed, missed = (result[r["run_id"]] for r in ws[:2])
+            self.assertNotIn("scheduler_miss", mixed)
             self.assertEqual(
                 (
-                    mixed["scheduler_miss"],
                     mixed["completed"],
                     mixed["queue_observations"],
                     mixed["max_queue_bytes"],
                 ),
-                ("1", "1199", "1199", "0"),
+                ("1199", "1199", "0"),
             )
             self.assertAlmostEqual(
                 float(mixed["S_pct"]), 100 * 1199 / 1200, delta=1e-10
@@ -336,12 +336,11 @@ class SeriesTests(unittest.TestCase):
             self.assertAlmostEqual(float(mixed["U_pct"]), 100 / 1200, delta=1e-10)
             self.assertEqual(
                 (
-                    missed["scheduler_miss"],
                     missed["completed"],
                     missed["queue_observations"],
                     missed["max_queue_bytes"],
                 ),
-                ("1200", "0", "0", "NA"),
+                ("0", "0", "NA"),
             )
             self.assertEqual(
                 (

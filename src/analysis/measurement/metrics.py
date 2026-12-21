@@ -23,7 +23,6 @@ def run_metrics(slots, events, resources, deadline, horizon):
         e["type"] for e in events if e["id"] is None or e["id"]["phase"] == 1
     )
     states = Counter(s["send_state"] for s in slots)
-    lags = [s["send_lag_ms"] for s in slots if s["send_lag_ms"] is not None]
     accepted_sends = sum(
         s["send_state"] == "sent" and s.get("terminal_reason") != "write_rejection"
         for s in slots
@@ -35,8 +34,6 @@ def run_metrics(slots, events, resources, deadline, horizon):
             if accepted_sends
             else None
         ),
-        scheduler_miss_pct=100 * states["scheduler_miss"] / n,
-        p95_lag_ms=nearest_rank(lags, 0.95),
         count_planned=n,
         sent=sent,
         unsent=n - sent,
@@ -61,9 +58,7 @@ def run_metrics(slots, events, resources, deadline, horizon):
         api_errors=counts["api_error"],
         write_rejections=counts["write_rejection"],
         late_after_horizon=counts["late_after_horizon"],
-        scheduler_miss=states["scheduler_miss"],
         backpressure_errors=states["local_backpressure_error"],
-        p99_lag_ms=nearest_rank(lags, 0.99),
         queue_observations=sum(s["queue_before_bytes"] is not None for s in slots),
         max_queue_bytes=max(
             (

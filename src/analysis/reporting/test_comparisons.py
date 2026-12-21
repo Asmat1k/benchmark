@@ -6,7 +6,7 @@ from unittest.mock import patch
 
 from measurement.raw import digest, write
 from reporting.comparisons import (
-    TITLES, append_report, ecdf, extend, figures, finite, lag_samples, paired_values,
+    TITLES, append_report, ecdf, extend, figures, finite, verify_runs, paired_values,
 )
 
 
@@ -40,7 +40,7 @@ class ComparisonTests(unittest.TestCase):
             with tempfile.TemporaryDirectory() as temp, \
                     patch("reporting.comparisons.ecdf") as draw, \
                     patch("reporting.comparisons.save"):
-                figures(Path(temp), items, packets, {})
+                figures(Path(temp), items, packets)
                 samples = {call.args[2]: call.args[1] for call in draw.call_args_list
                            if call.args[2].startswith("WS ")}
                 self.assertEqual(samples["WS valid"], [10])
@@ -66,8 +66,8 @@ class ComparisonTests(unittest.TestCase):
         self.assertEqual(paired_values(items, "r20p0", "Q_ms"), ([], 3))
         self.assertEqual(finite([None, float("nan"), 0, 4]), [0, 4])
 
-    # Read lag from all sent slots, including slots without a returned reply.
-    def test_lag_includes_unanswered_and_verifies_hashes(self):
+    # Verify raw hashes before rendering archived comparisons.
+    def test_verifies_raw_hashes(self):
         with tempfile.TemporaryDirectory() as temp:
             series = Path(temp)
             folder = series / "raw/run"
@@ -77,10 +77,10 @@ class ComparisonTests(unittest.TestCase):
             (folder / "SHA256SUMS").write_text(f"{digest(slots)}  slots.jsonl\n")
             item = self.item("WS")
             item["artifacts"] = [dict(path="raw/run", accepted=True)]
-            self.assertEqual(lag_samples(series, [item]), {item["run_id"]: [2, 50]})
+            verify_runs(series, [item])
             slots.write_text('{}\n')
             with self.assertRaises(Exception):
-                lag_samples(series, [item])
+                verify_runs(series, [item])
 
     # Render every figure format with mixed outcomes, missing modes, and null metrics.
     def test_all_figures_and_report_links(self):
@@ -91,7 +91,7 @@ class ComparisonTests(unittest.TestCase):
                             completed_by_horizon=True, rtt_ms=20),
                        dict(run_id=items[2]["run_id"], accepted=False,
                             completed_by_horizon=True, rtt_ms=45)]
-            figures(output, items, packets, {items[0]["run_id"]: [0, 30]})
+            figures(output, items, packets)
             append_report(output)
             report = (output / "report.md").read_text()
             for name in TITLES:
@@ -99,7 +99,7 @@ class ComparisonTests(unittest.TestCase):
                 for suffix in ("png", "svg", "pdf"):
                     self.assertGreater((output / "figures" / f"{name}.{suffix}").stat().st_size, 100)
             self.assertIn("descriptive only", report)
-            self.assertIn("actual deadline includes send lag", report)
+            self.assertNotIn("lag", report.lower())
 
     # Refuse existing destinations and corrupted cached reports without deleting files.
     def test_preserves_existing_results(self):
@@ -125,7 +125,7 @@ class ComparisonTests(unittest.TestCase):
             source.mkdir()
             write(series / "schedule.json", dict(runs=[]))
             write(source / "analysis.json", dict(runs=[], schedule_sha256=digest(series / "schedule.json")))
-            (source / "report.md").write_text("Original report\n")
+            (source / "report.md").write_text("|Run|Lag p95 ms|S|\n|---|---|---|\n|A|7|95|\n")
             with (source / "rtt.csv").open("w") as handle:
                 csv.DictWriter(handle, ["run_id", "accepted", "completed_by_horizon", "rtt_ms"]).writeheader()
             (source / "SHA256SUMS").write_text("".join(
@@ -136,6 +136,8 @@ class ComparisonTests(unittest.TestCase):
                 render.assert_called_once()
             self.assertEqual(original, {p.name: p.read_bytes() for p in source.iterdir()})
             self.assertIn("Transport comparisons", (output / "report.md").read_text())
+            self.assertIn("|A|95|", (output / "report.md").read_text())
+            self.assertNotIn("lag", (output / "report.md").read_text().lower())
             from reporting.comparisons import verify_report
 
             verify_report(output)

@@ -422,7 +422,6 @@ def observations_source(folder, run, planned, source):
                     nonce=slot["nonce"],
                     seq=slot["seq"],
                     rtt_ms=echo - sent,
-                    send_lag_ms=slot["send_lag_ms"],
                     completed_by_horizon=completed,
                     ontime=echo <= slot["t_plan_ms"] + spec["deadline_ms"],
                 )
@@ -435,7 +434,6 @@ def observations_source(folder, run, planned, source):
     require(not complete or len(slots) == planned, "incomplete final slot inventory")
     within_horizon = [record for record in rtts if record["completed_by_horizon"]]
     unknown = planned - len(within_horizon) - mature_missing
-    lags = [s["send_lag_ms"] for s in slots if s["send_lag_ms"] is not None]
     summary = dict(
         scope="unaccepted-observations-only",
         measurement_finished=complete,
@@ -451,7 +449,6 @@ def observations_source(folder, run, planned, source):
         Q_observed_ms=nearest_rank([r["rtt_ms"] for r in within_horizon], 0.95),
         S_observed_pct=100 * timely / planned if complete else None,
         U_observed_pct=100 * mature_missing / planned if complete else None,
-        p99_lag_observed_ms=nearest_rank(lags, 0.99),
         all_body_tail=partition(within_horizon, planned),
         all_returned_body_tail=partition(rtts, planned),
     )
@@ -669,7 +666,7 @@ def compute_outcomes(directory, output):
         limitations=[
             "All assignments retained, including rejected, interrupted and not_run.",
             "Unknown data are not measured loss; partial observations never replace validated Q/S/U.",
-            "Lag, RTT tails, disconnects and late replies do not filter membership.",
+            "RTT tails, disconnects and late replies do not filter membership.",
             "No inferential claims or useful-gain decision from selected complete pairs.",
         ],
         profiles=profiles,
@@ -694,11 +691,8 @@ def compute_outcomes(directory, output):
 
     write(output / "analysis.json", json_numbers(result))
     diagnostics = [
-        "scheduler_miss_pct",
         "accepted_sends",
         "unanswered_sent_pct",
-        "p95_lag_ms",
-        "p99_lag_ms",
     ]
     fields = [
         "run_id",
@@ -724,7 +718,6 @@ def compute_outcomes(directory, output):
         "nonce",
         "seq",
         "rtt_ms",
-        "send_lag_ms",
         "completed_by_horizon",
         "ontime",
         "partition",
@@ -742,8 +735,8 @@ def compute_outcomes(directory, output):
         "",
         "Unknown values are unavailable, not measured loss. Rejected and partial observations remain descriptive. No inference on selected complete pairs.",
         "",
-        "|Run|Mode|Profile|Status|Q ms|S %|U %|Scheduler miss %|Accepted sends|Unanswered among accepted %|Lag p95 ms|Lag p99 ms|Observed replies|Unknown observation slots|Reason|",
-        "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|",
+        "|Run|Mode|Profile|Status|Q ms|S %|U %|Accepted sends|Unanswered among accepted %|Observed replies|Unknown observation slots|Reason|",
+        "|---|---|---|---|---|---|---|---|---|---|---|---|",
     ]
     for item in items:
         observed = item["observations"] or {}
@@ -801,8 +794,8 @@ def compute_outcomes(directory, output):
         lines.append(statistics["reason"])
     (output / "report.md").write_text("\n".join(lines) + "\n")
     figures(output, items)
-    from reporting.comparisons import append_report, figures as comparison_figures, lag_samples
+    from reporting.comparisons import append_report, figures as comparison_figures
 
-    comparison_figures(output, items, packets, lag_samples(directory, items))
+    comparison_figures(output, items, packets)
     append_report(output)
     return result

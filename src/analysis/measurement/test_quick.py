@@ -56,6 +56,8 @@ class QuickReportTests(unittest.TestCase):
             self.fixture(mode, "-2", latency=27 if mode == "WS" else 21)
         result = report(self.directory, "aa")
         self.assertTrue(result["diagnostic_only"])
+        self.assertNotIn("lag", str(result))
+        self.assertNotIn("scheduler_miss", str(result))
         self.assertEqual(len(result["runs"]), 6)
         self.assertFalse(result["pairs"]["WS"]["warning"])
         self.assertEqual(result["pairs"]["WT-S"]["delta_Q_ms"], -4)

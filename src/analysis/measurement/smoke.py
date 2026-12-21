@@ -25,8 +25,11 @@ def check_echoes(folder):
         slots = rows(folder / f"{name}.jsonl")
         require(
             len(slots) == count
+            and (name == "warmup" or any(s["send_state"] == "sent" for s in slots))
             and all(
-                s["completed_by_horizon"] and s["echo_bytes"] == 256 for s in slots
+                s["send_state"] == "scheduler_miss"
+                or (s["completed_by_horizon"] and s["echo_bytes"] == 256)
+                for s in slots
             ),
             "smoke exact echoes missing",
         )

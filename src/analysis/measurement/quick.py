@@ -12,14 +12,12 @@ FIELDS = (
     "S_pct",
     "U_pct",
     "completed",
-    "scheduler_miss",
     "unanswered_sent_pct",
-    "p99_lag_ms",
 )
 
 
 # Validate the page and checkpoint identities before measuring steady-state slots.
-def summarize(directory, run_id, mode, profile, limits):
+def summarize(directory, run_id, mode, profile):
     spec = read(directory / f"{run_id}.run.json")
     page = read(directory / f"{run_id}.json")
     checkpoint = read(directory / f"{run_id}.partial.json")
@@ -64,7 +62,6 @@ def summarize(directory, run_id, mode, profile, limits):
         require(metrics[key] == 0, f"{run_id}: {key}={metrics[key]}")
     return {
         "planned": planned,
-        "lag_warning": metrics["p99_lag_ms"] > limits["max_lag_p99_ms"],
         **{key: metrics[key] for key in FIELDS},
     }
 
@@ -79,11 +76,11 @@ def report(directory, kind):
         result["pairs"] = {}
     for mode in MODES:
         if kind == "integration":
-            runs[mode] = summarize(directory, mode, mode, profile, limits)
+            runs[mode] = summarize(directory, mode, mode, profile)
             continue
         first, second = f"{mode}-1", f"{mode}-2"
         for run_id in (first, second):
-            runs[run_id] = summarize(directory, run_id, mode, profile, limits)
+            runs[run_id] = summarize(directory, run_id, mode, profile)
         a, b = runs[first], runs[second]
         delta_q = b["Q_ms"] - a["Q_ms"]
         delta_s = b["S_pct"] - a["S_pct"]

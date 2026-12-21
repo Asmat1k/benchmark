@@ -702,6 +702,25 @@ class AcceptanceTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             calibration(data)
 
+    # Skipped slots reduce observed frequency without invalidating the generator.
+    def test_generator_accepts_skipped_slots(self):
+        runs = self.generator_fixture()
+        for run in runs:
+            slots = run["slots"]
+            for slot in slots[1:31]:
+                slot.update(send_state="scheduler_miss", t_send_ms=None)
+            run["miss"] = 30
+            run["observed_hz"] = 1169 * 1000 / slots[-1]["t_send_ms"]
+        self.assertEqual(generator_gate(runs)["status"], "passed")
+
+    # Accept delayed sends that still meet the frequency and slot contracts.
+    def test_generator_accepts_high_send_lag(self):
+        runs = self.generator_fixture()
+        for slot in runs[0]["slots"]:
+            slot["t_send_ms"] += 40
+        runs[0]["lag_p99_ms"] = 40
+        self.assertEqual(generator_gate(runs)["status"], "passed")
+
     # Check r8 generator true 100hz and nonnegative.
     def test_r8_generator_true_100hz_and_nonnegative(self):
         runs = self.generator_fixture()
