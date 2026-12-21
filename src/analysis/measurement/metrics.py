@@ -24,7 +24,19 @@ def run_metrics(slots, events, resources, deadline, horizon):
     )
     states = Counter(s["send_state"] for s in slots)
     lags = [s["send_lag_ms"] for s in slots if s["send_lag_ms"] is not None]
+    accepted_sends = sum(
+        s["send_state"] == "sent" and s.get("terminal_reason") != "write_rejection"
+        for s in slots
+    )
     result = dict(
+        accepted_sends=accepted_sends,
+        unanswered_sent_pct=(
+            100 * (accepted_sends - len(completed)) / accepted_sends
+            if accepted_sends
+            else None
+        ),
+        scheduler_miss_pct=100 * states["scheduler_miss"] / n,
+        p95_lag_ms=nearest_rank(lags, 0.95),
         count_planned=n,
         sent=sent,
         unsent=n - sent,

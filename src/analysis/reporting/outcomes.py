@@ -693,6 +693,13 @@ def compute_outcomes(directory, output):
     from reporting.analyze import json_numbers
 
     write(output / "analysis.json", json_numbers(result))
+    diagnostics = [
+        "scheduler_miss_pct",
+        "accepted_sends",
+        "unanswered_sent_pct",
+        "p95_lag_ms",
+        "p99_lag_ms",
+    ]
     fields = [
         "run_id",
         "attempt_id",
@@ -704,13 +711,14 @@ def compute_outcomes(directory, output):
         "Q_ms",
         "S_pct",
         "U_pct",
+        *diagnostics,
     ]
     with (output / "runs.csv").open("w", newline="") as handle:
         writer = csv.DictWriter(handle, fields)
         writer.writeheader()
-        writer.writerows(
-            {k: "NA" if r[k] is None else r[k] for k in fields} for r in items
-        )
+        for item in items:
+            row = {**item, **(item["metrics"] or {})}
+            writer.writerow({k: "NA" if row.get(k) is None else row[k] for k in fields})
     packet_fields = [
         "run_id",
         "nonce",
@@ -734,8 +742,8 @@ def compute_outcomes(directory, output):
         "",
         "Unknown values are unavailable, not measured loss. Rejected and partial observations remain descriptive. No inference on selected complete pairs.",
         "",
-        "|Run|Mode|Profile|Status|Q ms|S %|U %|Observed replies|Unknown observation slots|Reason|",
-        "|---|---|---|---|---|---|---|---|---|---|",
+        "|Run|Mode|Profile|Status|Q ms|S %|U %|Scheduler miss %|Accepted sends|Unanswered among accepted %|Lag p95 ms|Lag p99 ms|Observed replies|Unknown observation slots|Reason|",
+        "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|",
     ]
     for item in items:
         observed = item["observations"] or {}
@@ -743,6 +751,7 @@ def compute_outcomes(directory, output):
             item[k]
             for k in ("run_id", "mode", "profile", "status", "Q_ms", "S_pct", "U_pct")
         ] + [
+            *((item["metrics"] or {}).get(k) for k in diagnostics),
             observed.get("observed_completed"),
             observed.get("unknown_slots"),
             item["reason"],

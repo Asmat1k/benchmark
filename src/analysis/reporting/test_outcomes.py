@@ -1,4 +1,5 @@
 import copy
+import csv
 import shutil
 import tempfile
 import unittest
@@ -6,6 +7,7 @@ from pathlib import Path
 
 from reporting.synthetic import make_fixture, rehash
 from reporting.outcomes import compute_outcomes, observations, paired_statistics
+from measurement.metrics import run_metrics
 from measurement.raw import read, rows, write
 from execution.schedule import make_schedule, seeds
 
@@ -32,6 +34,24 @@ class AllOutcomeTests(unittest.TestCase):
         self.schedule = read(self.source_directory / "schedule.json")
         self.run = next(r for r in self.schedule["runs"] if r["mode"] == "WS")
         self.source = self.source_directory / "raw" / self.run["run_id"]
+
+    # Separate missed slots and local errors from unanswered accepted sends.
+    def test_send_diagnostics(self):
+        slots = rows(self.source / "slots.jsonl")[:5]
+        for slot in slots[1:]:
+            slot["first_correct_echo_ms"] = None
+        slots[1].update(terminal_reason="horizon")
+        slots[2].update(terminal_reason="write_rejection")
+        slots[3].update(send_state="local_api_error")
+        slots[4].update(send_state="scheduler_miss", t_send_ms=None, send_lag_ms=None)
+        metrics, _ = run_metrics(slots, [], [], 100, 5000)
+        self.assertEqual(metrics["U_pct"], 80)
+        self.assertEqual(metrics["scheduler_miss_pct"], 20)
+        self.assertEqual(metrics["accepted_sends"], 2)
+        self.assertEqual(metrics["unanswered_sent_pct"], 50)
+        metrics, _ = run_metrics(slots[4:], [], [], 100, 5000)
+        self.assertIsNone(metrics["unanswered_sent_pct"])
+        self.assertIsNone(metrics["p95_lag_ms"])
 
     # Compute checkpoint.
     def checkpoint(self):
@@ -159,6 +179,16 @@ class AllOutcomeTests(unittest.TestCase):
         self.assertEqual(
             result["status_counts"], dict(complete=14, rejected=1, not_run=9)
         )
+        with (output / "runs.csv").open() as handle:
+            runs = list(csv.DictReader(handle))
+        for run in runs:
+            for field in (
+                "scheduler_miss_pct",
+                "unanswered_sent_pct",
+                "p95_lag_ms",
+                "p99_lag_ms",
+            ):
+                self.assertEqual(run[field] == "NA", run["status"] != "complete")
         self.assertEqual(result["planned_slots"], 28800)
         self.assertEqual(result["accepted_totals"]["planned_slots"], 16800)
         self.assertEqual(result["unknown_planned_slots"], 12000)
