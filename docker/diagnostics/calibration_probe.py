@@ -47,13 +47,13 @@ def receive(sock, sent, size, tag):
 
 
 # Send the supplied test data.
-def send(peer, saturation, collection_id):
+def send(peer, saturation, collection_id, *, echo_count=COUNT):
     if not saturation:
         sender_cpu = min(os.sched_getaffinity(0))
         os.sched_setaffinity(0, {sender_cpu})
     tag = collection_tag(collection_id)
     period = 800_000 if saturation else PERIOD_NS
-    count = 90_000 if saturation else COUNT
+    count = 90_000 if saturation else echo_count
     size = 1200 if saturation else FRAME_BYTES
     sent, replies = [], []
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
