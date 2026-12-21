@@ -38,7 +38,7 @@ func TestStream(t *testing.T) {
 			stream := new(shortWriter)
 			stream.input.WriteString("READY")
 			stream.input.Write(tc.payload)
-			if err := StreamEcho(stream); !errors.Is(err, tc.expected) {
+			if err := StreamEcho(stream, false); !errors.Is(err, tc.expected) {
 				t.Fatalf("got %v", err)
 			}
 			expected := []byte("ACK")
@@ -49,5 +49,22 @@ func TestStream(t *testing.T) {
 				t.Fatal("incorrect echo")
 			}
 		})
+	}
+}
+
+// TestDatagramControl checks that only READY is consumed on the control stream.
+func TestDatagramControl(t *testing.T) {
+	stream := new(shortWriter)
+	stream.input.WriteString("READYextra")
+	if err := StreamEcho(stream, true); err != nil {
+		t.Fatal(err)
+	}
+	if stream.input.String() != "extra" || stream.output.String() != "ACK" {
+		t.Fatal("expected one reliable READY/ACK exchange")
+	}
+	stream.input.Reset()
+	stream.input.WriteString("ERROR")
+	if err := StreamEcho(stream, true); err == nil {
+		t.Fatal("invalid handshake accepted")
 	}
 }

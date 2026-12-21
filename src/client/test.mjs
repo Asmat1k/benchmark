@@ -169,3 +169,48 @@ test("synthetic lossless warmup and measurement preserve phases and all IDs", as
   /** Return the callback result for result.slots.map. */
   assert.equal(new Set(result.slots.map((s) => `${s.phase}:${s.seq}`)).size, 1400);
 });
+
+import { startTransport } from "./dist/smoke.js";
+
+/** Verify that WT-D starts before any datagram can arrive. */
+test("WT-D exchanges READY and fragmented ACK on the stream", async () => {
+  const requests = [];
+  const session = {
+    datagrams: new TransformStream(),
+    /** Provide a reliable control stream with a fragmented ACK. */
+    async createBidirectionalStream() {
+      return {
+        readable: new ReadableStream({
+          /** Deliver the ACK in two chunks. */
+          start(controller) {
+            controller.enqueue(new TextEncoder().encode("A"));
+            controller.enqueue(new TextEncoder().encode("CK"));
+            controller.close();
+          },
+        }),
+        writable: new WritableStream({
+          /** Capture control writes separately from data. */
+          write(bytes) {
+            requests.push(new TextDecoder().decode(bytes));
+          },
+        }),
+      };
+    },
+  };
+  const { writer, read } = await startTransport(session, true);
+  assert.deepEqual(requests, ["READY"]);
+  const reply = read(sample.length);
+  await writer.write(sample);
+  equal(await reply, sample);
+});
+
+/** Check that an unresponsive control stream cannot block the full run. */
+test("WT-D bounds READY/ACK wait", async (context) => {
+  context.mock.timers.enable({ apis: ["setTimeout"] });
+  const result = startTransport({
+    /** Simulate a stream stalled before ACK. */
+    createBidirectionalStream: () => new Promise(() => {}),
+  }, true);
+  context.mock.timers.tick(5000);
+  await assert.rejects(result, /READY\/ACK timeout/);
+});

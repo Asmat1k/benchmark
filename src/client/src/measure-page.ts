@@ -1,6 +1,6 @@
 import { Measurement, type Run } from "./measurement.js";
-import { openSocket, openTransport } from "./smoke.js";
-import { StreamReader, equal } from "./protocol.js";
+import { openSocket, openTransport, startTransport } from "./smoke.js";
+import { equal } from "./protocol.js";
 
 /** Create the measurement and expose its current snapshot. */
 function measurement(run: Run) {
@@ -53,19 +53,7 @@ async function measure(run: Run, pin: string) {
   try {
     if (datagram && session.datagrams.maxDatagramSize < 256)
       throw Error("unsupported datagram size");
-    const channel = datagram ? session.datagrams : await session.createBidirectionalStream();
-    const writer = channel.writable.getWriter(),
-      reader = channel.readable.getReader();
-    const stream = new StreamReader(reader);
-    /** Read the requested bytes or reject an incomplete reply. */
-    async function read(size: number) {
-      if (!datagram) return stream.read(size);
-      const result = await reader.read();
-      if (result.done) throw Error("end of datagrams");
-      return result.value;
-    }
-    await writer.write(ready);
-    equal(await read(ack.length), ack);
+    const { writer, read } = await startTransport(session, datagram);
     const m = measurement(run);
     let pending = 0;
     let finished = false;

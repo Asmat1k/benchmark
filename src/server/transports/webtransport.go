@@ -10,8 +10,8 @@ import (
 	"net/http"
 )
 
-// StreamEcho reads and echoes stream frames.
-func StreamEcho(s io.ReadWriter) error {
+// StreamEcho handles READY/ACK and reads data frames only in stream mode.
+func StreamEcho(s io.ReadWriter, datagram bool) error {
 	size := len("READY")
 	for ready := false; ; ready = true {
 		p := make([]byte, size)
@@ -37,6 +37,9 @@ func StreamEcho(s io.ReadWriter) error {
 			reply = reply[n:]
 		}
 		counts.Written(true)
+		if datagram {
+			return nil
+		}
 		size = protocol.Size
 	}
 }
@@ -56,25 +59,6 @@ func WebTransport(server *wt.Server) http.HandlerFunc {
 		state := session.ConnectionState()
 		log.Printf("peer HTTP/3 SETTINGS=%+v server additional SETTINGS=%v", w.(http3.Hijacker).Connection().Settings(), server.H3.AdditionalSettings)
 		log.Printf("WT request=%s http=%s alpn=%s quic=%s datagrams=%t draft-response=%s", r.Method, r.Proto, state.TLS.NegotiatedProtocol, state.Version, state.SupportsDatagrams, w.Header().Get("Sec-Webtransport-Http3-Draft"))
-		if r.URL.Query().Get("mode") == "datagram" {
-			for ready := false; ; ready = true {
-				p, err := session.ReceiveDatagram(session.Context())
-				if err != nil {
-					return
-				}
-				counts := echo.Receive(p, ready)
-				reply, err := echo.Reply(p, ready)
-				counts.Valid(err == nil)
-				if err != nil {
-					return
-				}
-				err = session.SendDatagram(reply)
-				counts.Written(err == nil)
-				if err != nil {
-					return
-				}
-			}
-		}
 		s, err := session.AcceptStream(session.Context())
 		if err != nil {
 			return
@@ -85,8 +69,30 @@ func WebTransport(server *wt.Server) http.HandlerFunc {
 				session.CloseWithError(1, "extra stream")
 			}
 		}()
-		if err := StreamEcho(s); err != nil && err != io.EOF {
-			log.Printf("WT stream: %v", err)
+		datagram := r.URL.Query().Get("mode") == "datagram"
+		if err := StreamEcho(s, datagram); err != nil {
+			if err != io.EOF {
+				log.Printf("WT stream: %v", err)
+			}
+			return
+		}
+		log.Print("WT-D ACK written")
+		for {
+			p, err := session.ReceiveDatagram(session.Context())
+			if err != nil {
+				return
+			}
+			counts := echo.Receive(p, true)
+			reply, err := echo.Reply(p, true)
+			counts.Valid(err == nil)
+			if err != nil {
+				return
+			}
+			err = session.SendDatagram(reply)
+			counts.Written(err == nil)
+			if err != nil {
+				return
+			}
 		}
 	}
 }

@@ -32,6 +32,42 @@ export async function openTransport(port: number, hash: string, datagram = false
   return session;
 }
 
+const handshakeTimeoutMs = 5000;
+
+/** Exchange control bytes reliably before selecting the data channel. */
+async function handshake(session: WebTransport, datagram: boolean) {
+  const stream = await session.createBidirectionalStream();
+  const writer = stream.writable.getWriter();
+  const reader = new StreamReader(stream.readable.getReader());
+  await writer.write(ready);
+  equal(await reader.read(ack.length), ack);
+  if (!datagram) return { writer, read: reader.read.bind(reader) };
+  const packets = session.datagrams.readable.getReader();
+  return {
+    writer: session.datagrams.writable.getWriter(),
+    /** Preserve each datagram boundary for frame validation. */
+    async read() {
+      const result = await packets.read();
+      if (result.done) throw Error("end of datagrams");
+      return result.value;
+    },
+  };
+}
+
+/** Bound stream creation and READY/ACK independently of the measurement. */
+export async function startTransport(session: WebTransport, datagram: boolean) {
+  let timer: number | undefined;
+  /** Fail initialization when the control stream stalls. */
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(Error("WT READY/ACK timeout")), handshakeTimeoutMs);
+  });
+  try {
+    return await Promise.race([handshake(session, datagram), timeout]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 /** Send probe frames and validate their echoes. */
 export async function probe(mode: Mode, hash: string) {
   /** Create the frame for this sequence number. */
@@ -63,16 +99,10 @@ export async function probe(mode: Mode, hash: string) {
   try {
     const maximum = session.datagrams.maxDatagramSize;
     if (datagram && maximum < 256) return { mode, supported: false, maximum };
-    const channel = datagram ? session.datagrams : await session.createBidirectionalStream();
-    const writer = channel.writable.getWriter();
-    const reader = channel.readable.getReader();
-    const stream = new StreamReader(reader);
-    for (const request of [ready, ...frames]) {
+    const { writer, read } = await startTransport(session, datagram);
+    for (const request of frames) {
       await writer.write(request);
-      const expected = request === ready ? ack : request;
-      const reply = datagram ? (await reader.read()).value : await stream.read(expected.length);
-      if (!reply) throw new Error("unexpected EOF");
-      equal(reply, expected);
+      equal(await read(request.length), request);
     }
     if (!datagram) await writer.close();
     return { mode, supported: true, exactFrames: frames.length, maximum };
