@@ -1,6 +1,16 @@
 import { closeSync, fsyncSync, openSync, renameSync, writeFileSync } from "node:fs";
+import type { Page } from "playwright";
 
 export const checkpointIntervalMs = 2000;
+
+/** Transfer one JSON string to avoid Playwright walking every slot on the page thread. */
+export async function readSnapshot(page: Page) {
+  const json = await page.evaluate(() => {
+    const source = globalThis as typeof globalThis & { measurementSnapshot?: () => unknown };
+    return JSON.stringify(source.measurementSnapshot?.() ?? null);
+  });
+  return JSON.parse(json);
+}
 
 /** Publish a checkpoint using a temporary file and rename. */
 export function writeCheckpoint(path: string, value: unknown) {

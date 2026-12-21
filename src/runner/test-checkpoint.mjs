@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
-import { checkpointMeasurement } from "./dist/checkpoint.js";
+import { checkpointMeasurement, readSnapshot } from "./dist/checkpoint.js";
 import { chromium } from "playwright";
 
 /** Resolve the pending operation with the received value. */
@@ -17,6 +17,7 @@ test("browser crash retains the last complete atomic checkpoint", async () => {
   let stop = async () => {};
   try {
     const page = await browser.newPage();
+    assert.equal(await readSnapshot(page), null);
     /** Collect clock readings in the page. */
     await page.evaluate(() => {
       /** Collect clock readings in the page. */
@@ -37,9 +38,7 @@ test("browser crash retains the last complete atomic checkpoint", async () => {
     });
     const path = join(directory, "page.partial.json");
     /** Capture the current page measurement snapshot. */
-    stop = checkpointMeasurement(path, "crash-fixture", () =>
-      page.evaluate(() => globalThis.measurementSnapshot()),
-    );
+    stop = checkpointMeasurement(path, "crash-fixture", () => readSnapshot(page));
     await wait(2600);
     const saved = readFileSync(path, "utf8");
     const checkpoint = JSON.parse(saved);

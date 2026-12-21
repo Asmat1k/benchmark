@@ -1,7 +1,7 @@
 import { chromium } from "playwright";
 import { readFileSync, writeFileSync } from "node:fs";
 import { X509Certificate } from "node:crypto";
-import { checkpointMeasurement } from "./checkpoint.js";
+import { checkpointMeasurement, readSnapshot } from "./checkpoint.js";
 
 const run = JSON.parse(readFileSync("/tmp/run.json", "utf8"));
 const pins = JSON.parse(readFileSync("/trust/pins.json", "utf8"));
@@ -27,14 +27,7 @@ try {
   /** Capture the current page measurement snapshot. */
   const stopCheckpoints =
     process.env.BENCH_CHECKPOINT === "yes"
-      ? checkpointMeasurement("/tmp/page.partial.json", run.run_id, () =>
-          page.evaluate(
-            () =>
-              (
-                globalThis as unknown as { measurementSnapshot?: () => unknown }
-              ).measurementSnapshot?.() ?? null,
-          ),
-        )
+      ? checkpointMeasurement("/tmp/page.partial.json", run.run_id, () => readSnapshot(page))
       : async () => {};
   let result;
   try {
