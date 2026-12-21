@@ -84,3 +84,10 @@ controller-test:
 python-test:
 	docker build -f docker/images/Dockerfile.tests -t wswt-bench-python-tests:dev .
 	docker run --rm --network none -e PYTHONDONTWRITEBYTECODE=1 -e MPLCONFIGDIR=/tmp/matplotlib -e PYTHONPATH=src/analysis -v "$(CURDIR):/bench" -w /bench wswt-bench-python-tests:dev python -B -m unittest discover -s src/analysis -p 'test*.py' -v
+
+.PHONY: quick
+# Проверяет планировщик Chromium с локальным эхо без сетевой серии.
+quick:
+	npm --prefix src/client run build
+	npm --prefix src/runner run build
+	node src/runner/quick.mjs
