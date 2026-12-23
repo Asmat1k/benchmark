@@ -78,8 +78,6 @@
     "practical_ms",
     "fullness_tolerance_pp",
     "max_uncompleted_pct",
-    "aa_q_margin_ms",
-    "aa_s_margin_pp",
     "calibration_margin_ms",
     "rate_min_mbit_s",
     "rate_max_mbit_s",

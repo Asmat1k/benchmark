@@ -92,7 +92,7 @@ quick:
 	npm --prefix src/runner run build
 	node src/runner/quick.mjs
 
-.PHONY: quick-integration quick-calibration quick-aa
-# Отдельные проверки Docker с лимитами 5, 5 и 10 минут соответственно.
-quick-integration quick-calibration quick-aa:
+.PHONY: quick-integration quick-calibration
+# Каждая проверка Docker ограничена пятью минутами.
+quick-integration quick-calibration:
 	python3 -B docker/commands/quick.py $(@:quick-%=%)

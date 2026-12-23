@@ -3,6 +3,6 @@ set -eu
 
 start_browser r80p1
 for transport in WS WT-S WT-D; do
-  measure_browser "$transport" "$transport"
+  measure_browser "$transport"
 done
-report_browser integration
+report_browser

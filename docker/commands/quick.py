@@ -8,7 +8,7 @@ import sys
 import tempfile
 import time
 
-BUDGET = {"integration": 300, "calibration": 300, "aa": 600}
+BUDGET = {"integration": 300, "calibration": 300}
 CLEANUP_SECONDS = 30
 
 

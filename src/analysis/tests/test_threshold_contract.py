@@ -17,6 +17,7 @@ class ThresholdContractTest(unittest.TestCase):
             read(Path("configs/schemas/thresholds.schema.json"))
         )
         original = read(Path("configs/thresholds.json"))
+        validator.validate(dict(original, aa_q_margin_ms=2, aa_s_margin_pp=1))
         for state in (True, False):
             value = dict(original, preliminary=state)
             validator.validate(value)

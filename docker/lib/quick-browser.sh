@@ -14,7 +14,7 @@ start_browser() {
 # Measure one fresh Chromium process using the standard runner and checkpoint path.
 measure_browser() {
   mode=$1
-  run_id=$2
+  run_id=$mode
   echo "Measuring $run_id ($profile)"
   python3 - "$mode" "$run_id" "$profile" >"$run_dir/$run_id.run.json" <<'PY'
 import json
@@ -48,5 +48,5 @@ PY
 # Validate the quick runs outside the measurement network.
 report_browser() {
   compose logs --no-color server >"$run_dir/server.log"
-  docker run --rm --network none -v "$PWD:/bench" -w /bench wswt-bench-analyzer:dev python -B -m measurement.quick "$1" "$run_dir"
+  docker run --rm --network none -v "$PWD:/bench" -w /bench wswt-bench-analyzer:dev python -B -m measurement.quick "$run_dir"
 }
