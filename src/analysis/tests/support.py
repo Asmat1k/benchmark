@@ -63,6 +63,7 @@ def create_template(directory, schedule=None):
         write(folder / "schedule.json", schedule)
         spec = {key: run[key] for key in ("run_id", "nonce", "mode")}
         spec.update(
+            frame_bytes=config["plan"]["frame_bytes"],
             warmup_slots=1,
             measurement_slots=3,
             interval_ms=50,
@@ -88,11 +89,11 @@ def create_template(directory, schedule=None):
                 api_return_ms=plan,
                 write_fulfilled_ms=None,
                 send_state="sent",
-                bytes=256,
+                bytes=spec["frame_bytes"],
                 queue_before_bytes=0,
                 desired_size=None,
                 first_correct_echo_ms=plan + 20,
-                echo_bytes=256,
+                echo_bytes=spec["frame_bytes"],
                 completed_by_horizon=True,
                 ontime=True,
                 terminal_reason="ontime",

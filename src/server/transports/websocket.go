@@ -2,7 +2,6 @@ package transports
 
 import (
 	"bench/echo"
-	"bench/protocol"
 	"context"
 	"github.com/coder/websocket"
 	"log"
@@ -12,7 +11,7 @@ import (
 const Origin = "https://bench.test:8443"
 
 // WebSocket accepts and echoes WebSocket messages.
-func WebSocket(w http.ResponseWriter, r *http.Request) {
+func WebSocket(w http.ResponseWriter, r *http.Request, frameBytes int) {
 	if r.Header.Get("Origin") != Origin {
 		http.Error(w, "origin", http.StatusForbidden)
 		return
@@ -24,7 +23,7 @@ func WebSocket(w http.ResponseWriter, r *http.Request) {
 	defer conn.CloseNow()
 	echo.Active.Add(1)
 	defer echo.Active.Add(-1)
-	conn.SetReadLimit(protocol.Size)
+	conn.SetReadLimit(int64(frameBytes))
 	log.Printf("WSS upgrade=101 http=%s alpn=%s tls=%x resumed=%t", r.Proto, r.TLS.NegotiatedProtocol, r.TLS.Version, r.TLS.DidResume)
 	for ready := false; ; ready = true {
 		kind, p, err := conn.Read(r.Context())
@@ -32,7 +31,7 @@ func WebSocket(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		counts := echo.Receive(p, ready)
-		reply, err := echo.Reply(p, ready)
+		reply, err := echo.Reply(p, ready, frameBytes)
 		counts.Valid(kind == websocket.MessageBinary && err == nil)
 		if kind != websocket.MessageBinary || err != nil {
 			conn.Close(websocket.StatusProtocolError, "invalid message")

@@ -43,6 +43,8 @@ profile=$1; forward=$2; reverse=$3; run_id=$4
 prepared=1
 test ! -e "$series_dir/raw/$run_id"
 run_timeout=$5
+BENCH_FRAME_BYTES=${10}
+export BENCH_FRAME_BYTES
 min_pause_ms=$6
 empty_queue_ms=$7
 stabilization_seconds=$(($8 / 1000))

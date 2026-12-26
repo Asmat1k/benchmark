@@ -21,6 +21,7 @@ def check_smoke(directory):
 
 # Check echoes.
 def check_echoes(folder):
+    frame_bytes = read(folder / "run.json")["frame_bytes"]
     for name, count in (("warmup", 1), ("slots", 3)):
         slots = rows(folder / f"{name}.jsonl")
         require(
@@ -28,7 +29,7 @@ def check_echoes(folder):
             and (name == "warmup" or any(s["send_state"] == "sent" for s in slots))
             and all(
                 s["send_state"] == "scheduler_miss"
-                or (s["completed_by_horizon"] and s["echo_bytes"] == 256)
+                or (s["completed_by_horizon"] and s["echo_bytes"] == frame_bytes)
                 for s in slots
             ),
             "smoke exact echoes missing",

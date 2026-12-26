@@ -6,6 +6,7 @@ export interface Run {
   mode: "WS" | "WT-S" | "WT-D";
   warmup_slots: number;
   measurement_slots: number;
+  frame_bytes: number;
   interval_ms: number;
   deadline_ms: number;
   horizon_ms: number;
@@ -40,12 +41,16 @@ export class Measurement {
     readonly run: Run,
     private clock = pageClock,
   ) {
+    if (!Number.isInteger(run.frame_bytes) || run.frame_bytes < 32 || run.frame_bytes > 1200)
+      throw Error("invalid frame size");
     const nonce = BigInt(run.nonce);
     if (nonce < 0n || nonce > 0xffffffffffffffffn) throw Error("invalid nonce");
     const phases = [run.warmup_slots, run.measurement_slots];
     /** Create the frame for this sequence number. */
     this.frames = phases.map((count, phase) =>
-      Array.from({ length: count }, (_, seq) => frame(nonce, phase as 0 | 1, BigInt(seq))),
+      Array.from({ length: count }, (_, seq) =>
+        frame(nonce, phase as 0 | 1, BigInt(seq), run.frame_bytes),
+      ),
     );
     const start = clock.now();
     /** Return the callback result for this.frames.flatMap. */
@@ -62,7 +67,7 @@ export class Measurement {
         api_return_ms: absent(),
         write_fulfilled_ms: absent(),
         send_state: "scheduler_miss",
-        bytes: 256,
+        bytes: run.frame_bytes,
         queue_before_bytes: absent(),
         desired_size: absent(),
         first_correct_echo_ms: absent(),
@@ -101,7 +106,8 @@ export class Measurement {
 
   /** Process a received frame and record its timing. */
   receive(bytes: Uint8Array) {
-    if (bytes.length !== 256) return this.event("invalid_frame", null, { length: bytes.length });
+    if (bytes.length !== this.run.frame_bytes)
+      return this.event("invalid_frame", null, { length: bytes.length });
     const head = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
     const phase = bytes[5],
       seq = head.getBigUint64(16),
@@ -145,7 +151,7 @@ export class Measurement {
       if (this.clock.now() >= slot.t_plan_ms + this.run.interval_ms) continue;
       slot.queue_before_bytes = channel.queued();
       slot.desired_size = channel.desired();
-      if (this.disconnected || slot.queue_before_bytes + 256 > this.run.queue_limit_bytes) {
+      if (this.disconnected || slot.queue_before_bytes + slot.bytes > this.run.queue_limit_bytes) {
         slot.send_state = slot.terminal_reason = this.disconnected
           ? "not_sent_after_disconnect"
           : "local_backpressure_error";

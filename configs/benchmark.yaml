@@ -11,7 +11,7 @@ experiment:
   pilot_min_blocks_per_profile: 5
 
 traffic:
-  frame_bytes: 256         # Размер кадра закреплён протоколом v1
+  frame_bytes: 256         # 32–1200 байт вместе с заголовком
   interval_ms: 50          # 20 кадров в секунду
   warmup_slots: 200        # 10 секунд прогрева
   measurement_slots: 1200  # 60 секунд измерений

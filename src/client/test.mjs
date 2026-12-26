@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { frame, equal, StreamReader } from "./dist/protocol.js";
 
-const sample = frame(2n ** 64n - 1n, 1, 2n ** 64n - 1n);
+const sample = frame(2n ** 64n - 1n, 1, 2n ** 64n - 1n, 256);
 for (const chunks of [[1, 255], [255, 1], Array(256).fill(1), [768]]) {
   /** Resolve the pending operation or reject its connection failure. */
   test("stream chunks " + chunks.join(","), async () => {
@@ -48,12 +48,46 @@ const run = {
   nonce: "18446744073709551615",
   warmup_slots: 0,
   measurement_slots: 1200,
+  frame_bytes: 256,
   interval_ms: 50,
   deadline_ms: 100,
   horizon_ms: 5000,
   queue_limit_bytes: 1048576,
   mode: "WS",
 };
+
+/** Check negotiated frame lengths, echo validation and byte-based backpressure. */
+test("custom frame sizes", async () => {
+  for (const size of [31, 1201, 32.5]) {
+    /** Reject unsupported lengths before creating the first frame. */
+    assert.throws(() => new Measurement({ ...run, frame_bytes: size }), /invalid frame size/);
+  }
+  for (const size of [32, 512, 1200]) {
+    let time = 0;
+    const m = new Measurement(
+      { ...run, frame_bytes: size, measurement_slots: 2, queue_limit_bytes: size },
+      {
+        /** Return the simulated time. */ now: () => time,
+        /** Advance to the next scheduled event. */ wait: async (ms) => {
+          time += ms;
+        },
+      },
+    );
+    const { slots, events } = await m.execute({
+      /** Leave one byte queued for the second slot. */ queued: () => Number(time > 0),
+      /** Return the current writer capacity when available. */ desired: () => null,
+      /** Deliver an incomplete frame followed by the exact echo. */ send(bytes) {
+        m.receive(bytes.subarray(1));
+        m.receive(bytes);
+      },
+    });
+    assert.equal(slots[0].bytes, size);
+    assert.equal(slots[0].echo_bytes, size);
+    /** Verify that the incomplete echo was rejected. */
+    assert.ok(events.some((event) => event.type === "invalid_frame"));
+    assert.equal(slots[1].send_state, "local_backpressure_error");
+  }
+});
 
 /** Check that inclusive personal deadlines and first valid complete echo. */
 test("inclusive personal deadlines and first valid complete echo", async () => {

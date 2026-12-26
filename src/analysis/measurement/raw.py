@@ -271,6 +271,7 @@ def validate_raw(folder, schedule_file, config_root=None, *, archived_sources=No
     )
     require(
         (spec["warmup_slots"], spec["measurement_slots"]) == sizes
+        and spec["frame_bytes"] == config["plan"]["frame_bytes"]
         and spec["nonce"] == manifest["nonce"]
         and spec["mode"] == manifest["mode"]
         and spec["deadline_ms"] == config["thresholds"]["deadline_ms"]
@@ -318,6 +319,7 @@ def validate_raw(folder, schedule_file, config_root=None, *, archived_sources=No
             == (phase, run["nonce"], str(index - phase * sizes[0])),
             "slot ID",
         )
+        require(s["bytes"] == spec["frame_bytes"], "frame length")
         require(s["t_plan_ms"] == start + index * spec["interval_ms"], "clock/grid")
         sent, echo, plan = s["t_send_ms"], s["first_correct_echo_ms"], s["t_plan_ms"]
         require(
@@ -345,7 +347,7 @@ def validate_raw(folder, schedule_file, config_root=None, *, archived_sources=No
         )
         require(
             echo is None
-            or (sent is not None and echo >= sent and s["echo_bytes"] == 256),
+            or (sent is not None and echo >= sent and s["echo_bytes"] == spec["frame_bytes"]),
             "clock/echo",
         )
         require(

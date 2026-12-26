@@ -28,7 +28,7 @@ limits = json.loads(Path("configs/thresholds.json").read_text())
 policy = json.loads(Path("configs/policies/exploratory.json").read_text())
 print(json.dumps(dict(
     checkpoint_interval_ms=policy["limits"]["checkpoint_interval_ms"],
-    mode=mode, run_id=run_id, profile=profile, nonce=str(secrets.randbits(64)),
+    frame_bytes=plan["frame_bytes"], mode=mode, run_id=run_id, profile=profile, nonce=str(secrets.randbits(64)),
     warmup_slots=20, measurement_slots=200, interval_ms=plan["interval_ms"],
     queue_limit_bytes=plan["queue_limit_bytes"], deadline_ms=limits["deadline_ms"],
     horizon_ms=limits["horizon_ms"],

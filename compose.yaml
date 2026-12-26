@@ -5,6 +5,8 @@ services:
       dockerfile: docker/images/Dockerfile.server
     image: wswt-bench-server:dev
     init: true
+    environment:
+      - BENCH_FRAME_BYTES
     sysctls:
       net.ipv6.conf.all.disable_ipv6: 1
     cpus: 2
@@ -20,6 +22,8 @@ services:
       dockerfile: docker/images/Dockerfile.browser
     image: wswt-bench-browser:dev
     init: true
+    environment:
+      - BENCH_FRAME_BYTES
     sysctls:
       net.ipv6.conf.all.disable_ipv6: 1
     entrypoint: ["sleep", "infinity"]

@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "protocol_version": 1,
-  "frame_bytes": 256,
+  "frame_bytes": {"minimum": 32, "maximum": 1200},
   "byte_order": "big-endian",
   "magic_hex": "42575431",
   "fields": [
@@ -38,7 +38,7 @@
     {
       "name": "payload_sequence_plus_offset_mod256",
       "offset": 24,
-      "bytes": 232
+      "bytes": "frame_bytes - 24"
     }
   ],
   "phases": {
@@ -52,6 +52,6 @@
   },
   "endpoint": "https://bench.test:8443",
   "tls_version": "1.3",
-  "datagram_min_bytes": 256,
+  "datagram_min_bytes": "frame_bytes",
   "legacy_protocol_sha256": "024ffcbd005cc7611f2f4f7a11c01fca019a04ed8602babdf9dc1d429cf91473"
 }

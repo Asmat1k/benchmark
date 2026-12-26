@@ -19,7 +19,7 @@ func (s *shortWriter) Write(p []byte) (int, error) { return s.output.Write(p[:1]
 
 // TestStream checks stream echo handling of short writes.
 func TestStream(t *testing.T) {
-	frame := make([]byte, protocol.Size)
+	frame := make([]byte, 512)
 	binary.BigEndian.PutUint32(frame, 0x42575431)
 	frame[4] = 1
 	for i := 24; i < len(frame); i++ {
@@ -31,14 +31,14 @@ func TestStream(t *testing.T) {
 		expected error
 	}{
 		{"complete", frame, io.EOF},
-		{"truncated", frame[:255], io.ErrUnexpectedEOF},
+		{"truncated", frame[:len(frame)-1], io.ErrUnexpectedEOF},
 	} {
 		// Check the stream reply and expected termination error.
 		t.Run(tc.name, func(t *testing.T) {
 			stream := new(shortWriter)
 			stream.input.WriteString("READY")
 			stream.input.Write(tc.payload)
-			if err := StreamEcho(stream, false); !errors.Is(err, tc.expected) {
+			if err := StreamEcho(stream, false, len(frame)); !errors.Is(err, tc.expected) {
 				t.Fatalf("got %v", err)
 			}
 			expected := []byte("ACK")
@@ -56,7 +56,7 @@ func TestStream(t *testing.T) {
 func TestDatagramControl(t *testing.T) {
 	stream := new(shortWriter)
 	stream.input.WriteString("READYextra")
-	if err := StreamEcho(stream, true); err != nil {
+	if err := StreamEcho(stream, true, protocol.MinFrameBytes); err != nil {
 		t.Fatal(err)
 	}
 	if stream.input.String() != "extra" || stream.output.String() != "ACK" {
@@ -64,7 +64,7 @@ func TestDatagramControl(t *testing.T) {
 	}
 	stream.input.Reset()
 	stream.input.WriteString("ERROR")
-	if err := StreamEcho(stream, true); err == nil {
+	if err := StreamEcho(stream, true, protocol.MinFrameBytes); err == nil {
 		t.Fatal("invalid handshake accepted")
 	}
 }

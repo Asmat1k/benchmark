@@ -32,11 +32,11 @@
       "additionalProperties": false,
       "required": ["frame_bytes", "interval_ms", "warmup_slots", "measurement_slots", "queue_limit_bytes"],
       "properties": {
-        "frame_bytes": {"const": 256, "description": "Фиксированный размер кадра протокола v1."},
+        "frame_bytes": {"type": "integer", "minimum": 32, "maximum": 1200, "description": "Размер кадра вместе с заголовком, байт."},
         "interval_ms": {"$ref": "#/$defs/positive", "description": "Интервал отправки кадров в миллисекундах."},
         "warmup_slots": {"$ref": "#/$defs/positive"},
         "measurement_slots": {"$ref": "#/$defs/positive"},
-        "queue_limit_bytes": {"type": "integer", "minimum": 256, "maximum": 9007199254740991}
+        "queue_limit_bytes": {"type": "integer", "minimum": 32, "maximum": 9007199254740991}
       }
     },
     "network": {

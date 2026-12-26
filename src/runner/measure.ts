@@ -4,6 +4,8 @@ import { X509Certificate } from "node:crypto";
 import { checkpointMeasurement, readSnapshot } from "./checkpoint.js";
 
 const run = JSON.parse(readFileSync("/tmp/run.json", "utf8"));
+if (run.frame_bytes !== Number(process.env.BENCH_FRAME_BYTES))
+  throw Error("run frame size differs from environment");
 const pins = JSON.parse(readFileSync("/trust/pins.json", "utf8"));
 const browser = await chromium.launch({ channel: "chromium", chromiumSandbox: true });
 try {

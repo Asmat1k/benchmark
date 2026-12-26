@@ -35,6 +35,8 @@ def validate_settings(config):
     traffic = config["traffic"]
     execution = config["execution"]
     thresholds = config["thresholds"]
+    if traffic["queue_limit_bytes"] < traffic["frame_bytes"]:
+        raise ValueError("traffic.queue_limit_bytes must hold one frame")
     if experiment["sessions"] > experiment["blocks_per_profile"]:
         raise ValueError("experiment.sessions exceeds blocks_per_profile")
     for profile in config["network"]["profiles"]:

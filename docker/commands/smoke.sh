@@ -1,4 +1,5 @@
 set -eu
+. docker/lib/config.sh
 smoke_work=$(mktemp -d "${TMPDIR:-/tmp}/wswt-smoke.XXXXXXXX")
 BENCH_TLS_DIR=${SERIES_TLS_DIR:-$smoke_work}
 export BENCH_TLS_DIR
@@ -40,7 +41,8 @@ compose exec -d server bench -addr :8445 -certs /certs/expired
 compose exec -d server bench -addr :8446 -certs /certs/unknown-ca
 compose exec -T router sh -c 'cat /proc/sys/net/ipv4/ip_forward; ip route; iptables -L -nv' >"$run_dir/router.txt"
 compose exec -d router sh -c 'timeout 20 tcpdump -l -n -i any >/tmp/path.trace 2>&1'
-compose exec -T router sh /usr/local/bin/network profile r20p0 20261108 20261109 >"$run_dir/seed-probe.txt" 2>&1
+reverse_seed=$((BENCH_SEED + 1))
+compose exec -T router sh /usr/local/bin/network profile baseline "$BENCH_SEED" "$reverse_seed" >"$run_dir/seed-probe.txt" 2>&1
 compose exec -T browser sh /usr/local/bin/bench-browser >"$run_dir/browser-baseline.txt" 2>&1
 compose exec -d browser sh -c 'runuser -u pwuser -- timeout -k 1 45 node /runner/dist/path.js >/tmp/path.log 2>&1; echo $? >/tmp/path.exit'
 compose exec -T browser timeout 10 sh -c 'until test -e /tmp/path-ready; do sleep .1; done'
@@ -67,8 +69,8 @@ for iface in to_server to_browser; do
     done
   done
 done
-for profile in r20p0 r20p1 r80p0 r80p1; do
-  compose exec -T router sh /usr/local/bin/network profile "$profile" 20261108 20261109 >"$run_dir/$profile.txt" 2>&1
+for profile in $BENCH_PROFILES; do
+  compose exec -T router sh /usr/local/bin/network profile "$profile" "$BENCH_SEED" "$reverse_seed" >"$run_dir/$profile.txt" 2>&1
 done
 sh docker/lib/interop-result.sh "$run_dir" 0
-(cd "$run_dir" && shasum -a 256 project limits.txt *-route.txt router-links.txt counters.txt trace.txt forwarding-*.txt r[28]*.txt checks.json >SHA256SUMS)
+(cd "$run_dir" && shasum -a 256 project limits.txt *-route.txt router-links.txt counters.txt trace.txt forwarding-*.txt r[0-9]*.txt checks.json >SHA256SUMS)

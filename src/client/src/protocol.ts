@@ -1,6 +1,6 @@
 /** Construct a protocol frame with the supplied identity. */
-export function frame(nonce: bigint, phase: 0 | 1, seq: bigint) {
-  const bytes = new Uint8Array(256);
+export function frame(nonce: bigint, phase: 0 | 1, seq: bigint, frameBytes: number) {
+  const bytes = new Uint8Array(frameBytes);
   const header = new DataView(bytes.buffer);
   header.setUint32(0, 0x42575431);
   bytes[4] = 1;

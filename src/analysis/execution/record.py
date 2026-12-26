@@ -118,6 +118,7 @@ def run_spec(directory, index, partial):
     (partial / "schedule.json").write_bytes((directory / "schedule.json").read_bytes())
     spec = {k: run[k] for k in ("run_id", "nonce", "mode")}
     spec.update(
+        frame_bytes=plan["frame_bytes"],
         warmup_slots=1 if smoke else plan["warmup_slots"],
         measurement_slots=3 if smoke else plan["measurement_slots"],
         interval_ms=diagnostic_interval(schedule, plan["interval_ms"]),
@@ -167,6 +168,7 @@ def run_spec(directory, index, partial):
         plan["empty_queue_ms"],
         plan["stabilization_timeout_ms"],
         int(smoke),
+        plan["frame_bytes"],
     )
 
 

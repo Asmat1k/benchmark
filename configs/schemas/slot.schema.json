@@ -81,7 +81,7 @@
       ]
     },
     "bytes": {
-      "const": 256
+      "type": "integer", "minimum": 32, "maximum": 1200
     },
     "queue_before_bytes": {
       "anyOf": [
@@ -118,7 +118,7 @@
     "echo_bytes": {
       "anyOf": [
         {
-          "const": 256
+          "type": "integer", "minimum": 32, "maximum": 1200
         },
         {
           "type": "null"
@@ -194,7 +194,7 @@
             "minimum": 0
           },
           "echo_bytes": {
-            "const": 256
+            "type": "integer", "minimum": 32, "maximum": 1200
           }
         }
       }

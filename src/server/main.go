@@ -2,6 +2,7 @@ package main
 
 import (
 	"bench/echo"
+	"bench/protocol"
 	"bench/transports"
 	"crypto/tls"
 	"encoding/json"
@@ -15,6 +16,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"syscall"
 	"time"
 )
@@ -39,6 +41,10 @@ func main() {
 	addr := flag.String("addr", ":8443", "listen address")
 	certs := flag.String("certs", "/certs/good", "leaf directory")
 	flag.Parse()
+	frameBytes, err := strconv.Atoi(os.Getenv("BENCH_FRAME_BYTES"))
+	if err != nil || frameBytes < protocol.MinFrameBytes || frameBytes > protocol.MaxFrameBytes {
+		log.Fatal("invalid BENCH_FRAME_BYTES")
+	}
 	snapshots := make(chan os.Signal, 1)
 	signal.Notify(snapshots, syscall.SIGUSR1)
 	// Persist counter snapshots when a signal is received.
@@ -83,11 +89,14 @@ func main() {
 		// Accept only the configured benchmark origin.
 		CheckOrigin: func(r *http.Request) bool { return r.Header.Get("Origin") == transports.Origin },
 	}
-	qm.HandleFunc("/wt", transports.WebTransport(&server))
+	qm.HandleFunc("/wt", transports.WebTransport(&server, frameBytes))
 	// Serve WebTransport requests in the background.
 	go func() { log.Fatal(server.ListenAndServe()) }()
 	mux := http.NewServeMux()
-	mux.HandleFunc("/ws", transports.WebSocket)
+	// Bind the admitted frame length to each WebSocket session.
+	mux.HandleFunc("/ws", func(w http.ResponseWriter, r *http.Request) {
+		transports.WebSocket(w, r, frameBytes)
+	})
 	mux.Handle("/", http.FileServer(http.Dir("/page")))
 	ln, err := net.Listen("tcp", *addr)
 	if err != nil {

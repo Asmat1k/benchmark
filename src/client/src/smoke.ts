@@ -69,9 +69,9 @@ export async function startTransport(session: WebTransport, datagram: boolean) {
 }
 
 /** Send probe frames and validate their echoes. */
-export async function probe(mode: Mode, hash: string) {
+export async function probe(mode: Mode, hash: string, frameBytes: number) {
   /** Create the frame for this sequence number. */
-  const frames = [0n, 1n, 2n].map((seq) => frame(0xffffffffffffffffn, 1, seq));
+  const frames = [0n, 1n, 2n].map((seq) => frame(0xffffffffffffffffn, 1, seq, frameBytes));
   if (mode === "WS") {
     const socket = await openSocket(8443);
     try {
@@ -98,7 +98,7 @@ export async function probe(mode: Mode, hash: string) {
   const session = await openTransport(8443, hash, datagram);
   try {
     const maximum = session.datagrams.maxDatagramSize;
-    if (datagram && maximum < 256) return { mode, supported: false, maximum };
+    if (datagram && maximum < frameBytes) return { mode, supported: false, maximum };
     const { writer, read } = await startTransport(session, datagram);
     for (const request of frames) {
       await writer.write(request);

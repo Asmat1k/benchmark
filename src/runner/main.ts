@@ -7,7 +7,7 @@ import { createHash } from "node:crypto";
 declare global {
   interface Window {
     bench: {
-      probe(mode: string, hash: string): Promise<{ supported?: boolean; exactFrames?: number }>;
+      probe(mode: string, hash: string, frameBytes: number): Promise<{ supported?: boolean; exactFrames?: number }>;
       openSocket(port: number): Promise<WebSocket>;
       openTransport(port: number, hash: string): Promise<WebTransport>;
     };
@@ -15,6 +15,8 @@ declare global {
 }
 
 const require = createRequire(import.meta.url);
+const frameBytes = Number(process.env.BENCH_FRAME_BYTES);
+assert(Number.isInteger(frameBytes) && frameBytes >= 32 && frameBytes <= 1200);
 const pins = JSON.parse(readFileSync("/trust/pins.json", "utf8"));
 const browser = await chromium.launch({
   channel: "chromium",
@@ -62,8 +64,8 @@ try {
   for (const mode of ["WS", "WT-S", "WT-D"]) {
     /** Return the callback result for page.evaluate. */
     const result = await page.evaluate(
-      ([mode, hash]) => window.bench.probe(mode, hash),
-      [mode, pins.good],
+      ({ mode, hash, size }) => window.bench.probe(mode, hash, size),
+      { mode, hash: pins.good, size: frameBytes },
     );
     assert(result.exactFrames === 3 || (mode === "WT-D" && result.supported === false));
     console.log(JSON.stringify(result));

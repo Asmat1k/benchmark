@@ -51,7 +51,7 @@ async function measure(run: Run, pin: string) {
   const datagram = run.mode === "WT-D";
   const session = await openTransport(8443, pin, datagram);
   try {
-    if (datagram && session.datagrams.maxDatagramSize < 256)
+    if (datagram && session.datagrams.maxDatagramSize < run.frame_bytes)
       throw Error("unsupported datagram size");
     const { writer, read } = await startTransport(session, datagram);
     const m = measurement(run);
@@ -65,7 +65,7 @@ async function measure(run: Run, pin: string) {
     /** Process a received frame and record its timing. */
     const receive = async () => {
       try {
-        while (!finished) m.receive(await read(256));
+        while (!finished) m.receive(await read(run.frame_bytes));
       } catch (e) {
         if (!finished) {
           if (String(e).includes("truncated")) m.event("framing_error", null);

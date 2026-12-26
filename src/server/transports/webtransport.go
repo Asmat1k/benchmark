@@ -2,7 +2,6 @@ package transports
 
 import (
 	"bench/echo"
-	"bench/protocol"
 	"github.com/quic-go/quic-go/http3"
 	wt "github.com/quic-go/webtransport-go"
 	"io"
@@ -11,7 +10,7 @@ import (
 )
 
 // StreamEcho handles READY/ACK and reads data frames only in stream mode.
-func StreamEcho(s io.ReadWriter, datagram bool) error {
+func StreamEcho(s io.ReadWriter, datagram bool, frameBytes int) error {
 	size := len("READY")
 	for ready := false; ; ready = true {
 		p := make([]byte, size)
@@ -19,7 +18,7 @@ func StreamEcho(s io.ReadWriter, datagram bool) error {
 			return err
 		}
 		counts := echo.Receive(p, ready)
-		reply, err := echo.Reply(p, ready)
+		reply, err := echo.Reply(p, ready, frameBytes)
 		counts.Valid(err == nil)
 		if err != nil {
 			return err
@@ -40,12 +39,12 @@ func StreamEcho(s io.ReadWriter, datagram bool) error {
 		if datagram {
 			return nil
 		}
-		size = protocol.Size
+		size = frameBytes
 	}
 }
 
 // WebTransport returns the WebTransport request handler.
-func WebTransport(server *wt.Server) http.HandlerFunc {
+func WebTransport(server *wt.Server, frameBytes int) http.HandlerFunc {
 	// Handle the incoming WebTransport request.
 	return func(w http.ResponseWriter, r *http.Request) {
 		session, err := server.Upgrade(w, r)
@@ -70,7 +69,7 @@ func WebTransport(server *wt.Server) http.HandlerFunc {
 			}
 		}()
 		datagram := r.URL.Query().Get("mode") == "datagram"
-		if err := StreamEcho(s, datagram); err != nil {
+		if err := StreamEcho(s, datagram, frameBytes); err != nil {
 			if err != io.EOF {
 				log.Printf("WT stream: %v", err)
 			}
@@ -83,7 +82,7 @@ func WebTransport(server *wt.Server) http.HandlerFunc {
 				return
 			}
 			counts := echo.Receive(p, true)
-			reply, err := echo.Reply(p, true)
+			reply, err := echo.Reply(p, true, frameBytes)
 			counts.Valid(err == nil)
 			if err != nil {
 				return

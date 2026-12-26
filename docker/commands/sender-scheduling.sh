@@ -6,6 +6,7 @@ probe_script=sender_scheduling_probe.py
 : "${SERIES_TLS_DIR:?set to the admitted certificate directory}"
 test -f "$SERIES_TLS_DIR/server/good/cert.pem"
 export BENCH_TLS_DIR="$SERIES_TLS_DIR"
+. docker/lib/config.sh
 mkdir -p results/verify/diagnostic
 run_dir=$(mktemp -d results/verify/diagnostic/sender-scheduling.XXXXXXXX)
 project="wswt-$(basename "$run_dir" | tr '[:upper:].' '[:lower:]-')"
