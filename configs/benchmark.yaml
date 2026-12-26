@@ -1,0 +1,81 @@
+# yaml-language-server: $schema=./schemas/benchmark.schema.json
+# Настройки новой исследовательской серии. Проверка без запуска — make show-plan.
+version: 1
+
+experiment:
+  policy: exploratory-browser-study-v2
+  seed: 20261108
+  modes: [WS, WT-S, WT-D]  # WT-D можно исключить
+  sessions: 4
+  blocks_per_profile: 20   # Суммарно за все сессии
+  pilot_min_blocks_per_profile: 5
+
+traffic:
+  frame_bytes: 256         # Размер кадра закреплён протоколом v1
+  interval_ms: 50          # 20 кадров в секунду
+  warmup_slots: 200        # 10 секунд прогрева
+  measurement_slots: 1200  # 60 секунд измерений
+  queue_limit_bytes: 1048576
+
+network:
+  mtu: 1500
+  rate_mbit_s: 10
+  limit_packets: 1000
+  jitter_ms: 0
+  correlation_pct: 0
+  # Задержка и потери задаются на одно направление. В id указываем RTT и потери.
+  profiles:
+    - {id: r20p0, delay_ms: 10, loss_pct: 0}
+    - {id: r20p1, delay_ms: 10, loss_pct: 1}
+    - {id: r80p0, delay_ms: 40, loss_pct: 0}
+    - {id: r80p1, delay_ms: 40, loss_pct: 1}
+
+execution:
+  series_budget_seconds: 54000
+  run_timeout_seconds: 360
+  cleanup_timeout_seconds: 30
+  checkpoint_interval_ms: 2000
+  min_pause_ms: 5000
+  empty_queue_ms: 1000
+  stabilization_timeout_ms: 30000
+  # Исследовательский режим сохраняет все исходы без повторов и замен.
+  retries: false
+  replacements: false
+
+thresholds:
+  deadline_ms: 100         # Крайний срок своевременного ответа
+  horizon_ms: 5000         # До этого момента учитываем и опоздавшие ответы
+  practical_ms: 5
+  fullness_tolerance_pp: 1
+  max_uncompleted_pct: 1
+
+monitoring:
+  max_cpu_pct_exclusive: 70
+  max_throttling_pct_exclusive: 1
+  max_timer_step_ms: 0.1
+  max_timer_p99_ms: 0.1
+
+# Параметры контрольных процедур закреплены текущей методикой.
+calibration:
+  method: observed-profile-check-v1
+  window_slots: 500
+  loss_tolerance_pp: 0.5
+  margin_ms: 2
+  rate_min_mbit_s: 9
+  rate_max_mbit_s: 11
+  shadow_phases: 5
+  shadow_window_slots: 1200
+  shadow_max_marked: 12
+  sender_overdue_ms: 50
+
+generator:
+  frequency_margin_hz: 0.1
+  reserve_hz: 100
+  udp_sender:
+    max_late_pct: 1
+    max_lag_ms: 50
+    burst_window_ms: 10
+    max_burst_packets: 4
+
+analysis:
+  bootstrap_replicates: 10000

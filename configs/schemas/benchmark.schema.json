@@ -1,0 +1,144 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Параметры исследовательской серии",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "version", "experiment", "traffic", "network", "execution", "thresholds",
+    "monitoring", "calibration", "generator", "analysis"
+  ],
+  "$defs": {
+    "positive": {"type": "integer", "minimum": 1},
+    "percentage": {"type": "number", "minimum": 0, "maximum": 100},
+    "exclusiveLimit": {"type": "number", "exclusiveMinimum": 0, "maximum": 100}
+  },
+  "properties": {
+    "version": {"const": 1},
+    "experiment": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["policy", "seed", "modes", "sessions", "blocks_per_profile", "pilot_min_blocks_per_profile"],
+      "properties": {
+        "policy": {"const": "exploratory-browser-study-v2"},
+        "seed": {"type": "integer", "minimum": 0},
+        "modes": {"enum": [["WS", "WT-S"], ["WS", "WT-S", "WT-D"]]},
+        "sessions": {"$ref": "#/$defs/positive"},
+        "blocks_per_profile": {"$ref": "#/$defs/positive", "description": "Суммарное число блоков на профиль за все сессии."},
+        "pilot_min_blocks_per_profile": {"const": 5}
+      }
+    },
+    "traffic": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["frame_bytes", "interval_ms", "warmup_slots", "measurement_slots", "queue_limit_bytes"],
+      "properties": {
+        "frame_bytes": {"const": 256, "description": "Фиксированный размер кадра протокола v1."},
+        "interval_ms": {"$ref": "#/$defs/positive", "description": "Интервал отправки кадров в миллисекундах."},
+        "warmup_slots": {"$ref": "#/$defs/positive"},
+        "measurement_slots": {"$ref": "#/$defs/positive"},
+        "queue_limit_bytes": {"type": "integer", "minimum": 256, "maximum": 9007199254740991}
+      }
+    },
+    "network": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["mtu", "rate_mbit_s", "limit_packets", "jitter_ms", "correlation_pct", "profiles"],
+      "properties": {
+        "mtu": {"type": "integer", "minimum": 1280, "maximum": 1500},
+        "rate_mbit_s": {"$ref": "#/$defs/positive"},
+        "limit_packets": {"$ref": "#/$defs/positive"},
+        "jitter_ms": {"const": 0},
+        "correlation_pct": {"const": 0},
+        "profiles": {
+          "type": "array",
+          "minItems": 1,
+          "uniqueItems": true,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["id", "delay_ms", "loss_pct"],
+            "properties": {
+              "id": {"type": "string", "pattern": "^r[0-9]+p[0-9]+$", "description": "r<удвоенная задержка>p<процент потерь>"},
+              "delay_ms": {"type": "integer", "minimum": 0, "description": "Задержка в одном направлении, мс."},
+              "loss_pct": {"type": "integer", "minimum": 0, "maximum": 100, "description": "Потери в одном направлении, %."}
+            }
+          }
+        }
+      }
+    },
+    "execution": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "series_budget_seconds", "run_timeout_seconds", "cleanup_timeout_seconds", "checkpoint_interval_ms",
+        "min_pause_ms", "empty_queue_ms", "stabilization_timeout_ms", "retries", "replacements"
+      ],
+      "properties": {
+        "series_budget_seconds": {"type": "integer", "minimum": 1, "exclusiveMaximum": 86400},
+        "run_timeout_seconds": {"$ref": "#/$defs/positive"},
+        "cleanup_timeout_seconds": {"$ref": "#/$defs/positive"},
+        "checkpoint_interval_ms": {"$ref": "#/$defs/positive", "maximum": 2147483647},
+        "min_pause_ms": {"type": "integer", "minimum": 0},
+        "empty_queue_ms": {"type": "integer", "minimum": 100, "multipleOf": 100},
+        "stabilization_timeout_ms": {"type": "integer", "multipleOf": 1000, "minimum": 1000},
+        "retries": {"const": false},
+        "replacements": {"const": false}
+      }
+    },
+    "thresholds": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["deadline_ms", "horizon_ms", "practical_ms", "fullness_tolerance_pp", "max_uncompleted_pct"],
+      "properties": {
+        "deadline_ms": {"$ref": "#/$defs/positive"},
+        "horizon_ms": {"$ref": "#/$defs/positive"},
+        "practical_ms": {"type": "number", "exclusiveMinimum": 0},
+        "fullness_tolerance_pp": {"$ref": "#/$defs/percentage"},
+        "max_uncompleted_pct": {"$ref": "#/$defs/percentage"}
+      }
+    },
+    "monitoring": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["max_cpu_pct_exclusive", "max_throttling_pct_exclusive", "max_timer_step_ms", "max_timer_p99_ms"],
+      "properties": {
+        "max_cpu_pct_exclusive": {"$ref": "#/$defs/exclusiveLimit"},
+        "max_throttling_pct_exclusive": {"$ref": "#/$defs/exclusiveLimit"},
+        "max_timer_step_ms": {"type": "number", "exclusiveMinimum": 0},
+        "max_timer_p99_ms": {"type": "number", "exclusiveMinimum": 0}
+      }
+    },
+    "calibration": {
+      "const": {
+        "method": "observed-profile-check-v1",
+        "window_slots": 500,
+        "loss_tolerance_pp": 0.5,
+        "margin_ms": 2,
+        "rate_min_mbit_s": 9,
+        "rate_max_mbit_s": 11,
+        "shadow_phases": 5,
+        "shadow_window_slots": 1200,
+        "shadow_max_marked": 12,
+        "sender_overdue_ms": 50
+      }
+    },
+    "generator": {
+      "const": {
+        "frequency_margin_hz": 0.1,
+        "reserve_hz": 100,
+        "udp_sender": {
+          "max_late_pct": 1,
+          "max_lag_ms": 50,
+          "burst_window_ms": 10,
+          "max_burst_packets": 4
+        }
+      }
+    },
+    "analysis": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["bootstrap_replicates"],
+      "properties": {"bootstrap_replicates": {"$ref": "#/$defs/positive"}}
+    }
+  }
+}

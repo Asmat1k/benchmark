@@ -96,3 +96,13 @@ quick:
 # Каждая проверка Docker ограничена пятью минутами.
 quick-integration quick-calibration:
 	python3 -B docker/commands/quick.py $(@:quick-%=%)
+
+CONFIG ?= configs/benchmark.yaml
+
+.PHONY: validate-config show-plan
+# Проверяет YAML и показывает рассчитанные параметры без запуска измерений.
+validate-config show-plan:
+	@test -f "$(CONFIG)"
+	@docker run --rm -i --network none -v "$(CURDIR):/bench:ro" -w /bench \
+		wswt-bench-analyzer:dev \
+		python -B -m benchmark_config $(if $(filter show-plan,$@),show,validate) /dev/stdin < "$(CONFIG)"
