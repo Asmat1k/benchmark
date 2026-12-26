@@ -43,7 +43,15 @@ profile=$1; forward=$2; reverse=$3; run_id=$4
 prepared=1
 test ! -e "$series_dir/raw/$run_id"
 run_timeout=$5
-if [ "$run_timeout" = 90 ]; then test -n "${SERIES_TLS_DIR:-}"; fi
+min_pause_ms=$6
+empty_queue_ms=$7
+stabilization_seconds=$(($8 / 1000))
+if [ "$9" != 1 ]; then test -n "${SERIES_TLS_DIR:-}"; fi
+BENCH_PROFILES_FILE="$PWD/configs/profiles.json"
+if [ -f "$series_dir/config/profiles.json" ]; then
+    BENCH_PROFILES_FILE="$PWD/$series_dir/config/profiles.json"
+fi
+export BENCH_PROFILES_FILE
 if [ -z "${SERIES_TLS_DIR:-}" ]; then
     docker run --rm --network none -v "$work:/out" --entrypoint testcert wswt-bench-server:dev /out
 fi
@@ -143,10 +151,10 @@ capture after
 compose exec -T server cat /certs/good/cert.pem > "$run_dir/leaf.pem"
 context
 compose logs --no-color server > "$run_dir/server-log.txt"
-sleep 5
+sleep "$(printf '%d.%03d' "$((min_pause_ms / 1000))" "$((min_pause_ms % 1000))")"
 compose exec -T server sh -c 'kill -USR1 $(cat /proc/1/task/1/children); timeout 2 sh -c "until test -f /tmp/counters.json; do sleep .05; done"; cat /tmp/counters.json' > "$run_dir/counters.json"
 stage=stabilization
-deadline=$(($(date +%s) + 30))
+deadline=$(($(date +%s) + stabilization_seconds))
 stable=0
 attempt=0
 while [ "$(date +%s)" -lt "$deadline" ]; do
@@ -155,13 +163,16 @@ while [ "$(date +%s)" -lt "$deadline" ]; do
     queues_empty=1
     cpu_recovered=true
     compose exec -T router sh -c 'queue_invalid=0
-    for i in 0 1 2 3 4 5 6 7 8 9 10; do
+    elapsed_ms=0
+    while :; do
       snapshot=$(tc -s -j qdisc show)
       printf "%s\n" "$snapshot"
       printf "%s\n" "$snapshot" | jq -e "[.[] | select(.kind==\"netem\")] | length==2 and all(.[]; .backlog==0 and .qlen==0)" >/dev/null || { queue_invalid=1; [ "$1" = yes ] || exit 1; }
-      [ "$i" = 10 ] || sleep .1
+      [ "$elapsed_ms" -lt "$2" ] || break
+      sleep .1
+      elapsed_ms=$((elapsed_ms + 100))
     done
-    exit "$queue_invalid"' sh "$checkpoint" > "$run_dir/stabilization-$attempt-queues.jsonl" || { stable=0; queues_empty=0; }
+    exit "$queue_invalid"' sh "$checkpoint" "$empty_queue_ms" > "$run_dir/stabilization-$attempt-queues.jsonl" || { stable=0; queues_empty=0; }
     if [ -f "$run_dir/observe-cpu-recovery" ]; then
         quiet_cpu "stabilization-$attempt"
     else
@@ -184,7 +195,7 @@ fi
 compose exec -T router tc -s -j qdisc show > "$run_dir/qdisc-stable.json"
 stable_json=false
 if [ "$stable" = 1 ]; then stable_json=true; fi
-printf '{"stable":%s,"cpu_recovered":%s,"attempts":%s,"empty_queue_window_ms":1000,"cpu_baseline_comparison":"matched_quiet_bracketed_per_role_ceil_percent","wait_limit_s":30}\n' "$stable_json" "$cpu_recovered" "$attempt" > "$run_dir/stabilization.json"
+printf '{"stable":%s,"cpu_recovered":%s,"attempts":%s,"empty_queue_window_ms":%s,"cpu_baseline_comparison":"matched_quiet_bracketed_per_role_ceil_percent","wait_limit_s":%s}\n' "$stable_json" "$cpu_recovered" "$attempt" "$empty_queue_ms" "$stabilization_seconds" > "$run_dir/stabilization.json"
 compose exec -T router awk '{printf "%.0f\n", $1*1000000}' /proc/uptime > "$run_dir/resource-end"
 resource_end=$(cat "$run_dir/resource-end")
 for role in browser server router; do

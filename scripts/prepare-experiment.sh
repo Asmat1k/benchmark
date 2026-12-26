@@ -5,12 +5,15 @@ cd "$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd -P)"
 unset SERIES_TLS_DIR
 
 make build
-make smoke
-make measurement-smoke
 
 series_id="final-$(date -u +%Y%m%dT%H%M%SZ)-$$"
 check="results/verify/measurement/$series_id-check"
 series="results/main/$series_id"
+make prepare-config SERIES_DIR="$check"
+
+make smoke
+make measurement-smoke
+
 SERIES_TLS_DIR="$PWD/build/series-tls/$series_id"
 export SERIES_TLS_DIR
 mkdir -p "$SERIES_TLS_DIR"

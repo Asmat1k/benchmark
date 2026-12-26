@@ -91,14 +91,15 @@ class ComparisonTests(unittest.TestCase):
                             completed_by_horizon=True, rtt_ms=20),
                        dict(run_id=items[2]["run_id"], accepted=False,
                             completed_by_horizon=True, rtt_ms=45)]
-            figures(output, items, packets)
-            append_report(output)
+            figures(output, items, packets, 75)
+            append_report(output, 75)
             report = (output / "report.md").read_text()
             for name in TITLES:
                 self.assertIn(f"figures/{name}.png", report)
                 for suffix in ("png", "svg", "pdf"):
                     self.assertGreater((output / "figures" / f"{name}.{suffix}").stat().st_size, 100)
             self.assertIn("descriptive only", report)
+            self.assertIn("75 ms RTT", report)
             self.assertNotIn("lag", report.lower())
 
     # Refuse existing destinations and corrupted cached reports without deleting files.

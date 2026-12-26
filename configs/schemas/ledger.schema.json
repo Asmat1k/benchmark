@@ -28,7 +28,8 @@
             "minLength": 1
           },
           "profile": {
-            "enum": ["r20p0", "r20p1", "r80p0", "r80p1", "baseline"]
+            "type": "string",
+            "pattern": "^(baseline|r[0-9]+p[0-9]+)$"
           },
           "order_index": {
             "type": "integer",

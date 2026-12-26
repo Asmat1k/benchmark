@@ -38,12 +38,14 @@ test("browser crash retains the last complete atomic checkpoint", async () => {
     });
     const path = join(directory, "page.partial.json");
     /** Capture the current page measurement snapshot. */
-    stop = checkpointMeasurement(path, "crash-fixture", () => readSnapshot(page));
-    await wait(2600);
+    const intervalMs = 1000;
+    stop = checkpointMeasurement(path, "crash-fixture", intervalMs, () => readSnapshot(page));
+    await wait(intervalMs + 600);
     const saved = readFileSync(path, "utf8");
     const checkpoint = JSON.parse(saved);
     assert.equal(checkpoint.status, "partial");
     assert.equal(checkpoint.run_id, "crash-fixture");
+    assert.equal(checkpoint.checkpoint_interval_ms, intervalMs);
     assert.equal(checkpoint.slots[0].first_correct_echo_ms, 5);
     assert.ok(checkpoint.captured_page_ms > 0);
     /** Resolve the pending operation with the received value. */
@@ -58,7 +60,7 @@ test("browser crash retains the last complete atomic checkpoint", async () => {
         throw Error("page did not crash");
       }),
     ]);
-    await wait(2200);
+    await wait(intervalMs + 200);
     await stop();
     assert.equal(readFileSync(path, "utf8"), saved);
   } finally {
@@ -76,6 +78,7 @@ test("a stalled browser snapshot cannot hang checkpoint shutdown", async () => {
     const stop = checkpointMeasurement(
       join(directory, "page.partial.json"),
       "stall",
+      2000,
       () => new Promise(() => {}),
     );
     await wait(2100);

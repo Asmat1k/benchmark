@@ -35,7 +35,7 @@ LIMITATIONS = [
 
 
 # Compute current environment.
-def current_environment(path):
+def current_environment(path, config_dir=Path("configs")):
     context = environment(path)
     require(
         all(binding_digest(name) == sha for name, sha in context["bindings"].items()),
@@ -44,7 +44,7 @@ def current_environment(path):
     require(
         context["config"]
         == {
-            name: read(Path("configs") / f"{name}.json")
+            name: read(config_dir / f"{name}.json")
             for name in ("plan", "thresholds", "profiles")
         },
         "browser admission stale environment config",

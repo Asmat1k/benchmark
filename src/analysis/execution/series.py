@@ -4,6 +4,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+from series_config import config_root, documents
 from measurement.raw import binding_digest, read, require, write
 
 
@@ -74,8 +75,9 @@ def measurement_lock():
 
 
 # Compute context snapshot.
-def context_snapshot(partial, protocol_path="configs/contracts/protocol.json"):
-    names = ("plan", "thresholds", "profiles")
+def context_snapshot(
+    partial, protocol_path="configs/contracts/protocol.json", config_dir=None
+):
     # Supply the inline callback for this operation.
     context = dict(
         bindings={
@@ -91,7 +93,7 @@ def context_snapshot(partial, protocol_path="configs/contracts/protocol.json"):
         host=(partial / "host.txt").read_text(),
         vm=read(partial / "vm.json"),
         leaf=(partial / "leaf.pem").read_text(),
-        config={n: read(Path("configs") / f"{n}.json") for n in names},
+        config=documents(config_dir or Path("configs")),
         services=sorted(
             [
                 dict(
@@ -113,7 +115,7 @@ def validate_context(directory, partial):
     schedule = read(directory / "schedule.json")
     phase_path(directory, schedule)
     require(not (directory / "STOP").exists(), "series stopped")
-    context = context_snapshot(partial)
+    context = context_snapshot(partial, config_dir=config_root(directory))
     if (
         (directory / "admission.json").exists()
         or schedule["series"] in ("pilot", "main")

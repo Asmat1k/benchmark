@@ -1,3 +1,4 @@
+import hashlib
 import json
 import tempfile
 import unittest
@@ -6,6 +7,7 @@ from pathlib import Path
 import yaml
 from jsonschema import Draft202012Validator
 
+from admission.exploratory import settings
 from benchmark_config import CONFIGS, compile_config, load
 
 DEFAULT = CONFIGS / "benchmark.yaml"
@@ -34,10 +36,24 @@ class BenchmarkConfigTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             compile_config(compiled, output)
 
+    # Reproduce all assignments and seeds from the original develop schedule.
+    def test_default_schedule(self):
+        root = self.path.parent / "config"
+        compile_config(load(DEFAULT), root)
+        _, _, schedule = settings(Path("default"), root)
+        encoded = json.dumps(schedule, sort_keys=True).encode()
+        self.assertEqual(len(schedule["runs"]), 240)
+        self.assertEqual(
+            hashlib.sha256(encoded).hexdigest(),
+            "3cdc7d3ffb23aff5d100e8e282c35ee3b27ff68d20f9cdfabb04e0292cb746b0",
+        )
+
     # Exercise derived values for a smaller custom series.
     def test_custom(self):
         data = yaml.safe_load(DEFAULT.read_text())
-        data["experiment"].update(sessions=1, blocks_per_profile=3, modes=["WS", "WT-S"])
+        data["experiment"].update(
+            sessions=1, blocks_per_profile=3, modes=["WS", "WT-S"]
+        )
         data["network"]["profiles"] = [dict(id="r40p2", delay_ms=20, loss_pct=2)]
         data["traffic"]["interval_ms"] = 25
         data["thresholds"]["deadline_ms"] = 80

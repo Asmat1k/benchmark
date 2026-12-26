@@ -164,9 +164,10 @@ class RetainedStabilizationTests(unittest.TestCase):
                 wait_limit_s=30,
             )
             write(folder / "stabilization.json", state)
+            policy = dict(empty_queue_ms=1000, stabilization_timeout_ms=30000)
             with self.assertRaisesRegex(ValueError, "stabilization"):
-                validate_stabilization(folder, {})
-            policy = dict(execution_policy="finite-browser-study-v1")
+                validate_stabilization(folder, policy)
+            policy["execution_policy"] = "finite-browser-study-v1"
             validate_stabilization(folder, policy)
             write(
                 folder / "stabilization.json",

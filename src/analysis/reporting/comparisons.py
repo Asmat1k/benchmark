@@ -74,17 +74,18 @@ def verify_runs(series, items):
 
 
 # Build six descriptive comparison figures without changing inference eligibility.
-def figures(output, items, packets):
+def figures(output, items, packets, deadline_ms=None):
     directory = output / "figures"
     directory.mkdir(exist_ok=True)
     profiles = sorted({r["profile"] for r in items})
     if not profiles:
         return
+    modes = [mode for mode in MODES if any(r["mode"] == mode for r in items)]
     for metric, label in METRICS:
         figure, axes = plt.subplots(1, len(profiles), figsize=(4 * len(profiles), 4),
                                     squeeze=False, layout="constrained")
         for axis, profile in zip(axes[0], profiles):
-            for x, mode in enumerate(MODES):
+            for x, mode in enumerate(modes):
                 members = [r for r in items if r["profile"] == profile and r["mode"] == mode]
                 values = finite(r[metric] for r in members if r["status"] == "complete")
                 if values:
@@ -98,19 +99,20 @@ def figures(output, items, packets):
                              edgecolors=COLORS[mode], marker="D")
                 axis.text(x, .98, f"{len(values)}/{len(members)} valid; {len(partial)} obs",
                           transform=axis.get_xaxis_transform(), ha="center", va="top", fontsize=7)
-            axis.set(title=profile, ylabel=label, xticks=range(3), xticklabels=MODES)
+            axis.set(title=profile, ylabel=label, xticks=range(len(modes)), xticklabels=modes)
             axis.margins(y=.22)
         save(figure, directory, "comparison-" + metric[0].lower())
     figure, axes = plt.subplots(1, len(profiles), figsize=(4 * len(profiles), 4),
                                 squeeze=False, layout="constrained")
     for axis, profile in zip(axes[0], profiles):
-        for mode in MODES:
+        for mode in modes:
             ids = {r["run_id"] for r in items if r["profile"] == profile and r["mode"] == mode}
             for accepted, style in ((True, "-"), (False, "--")):
                 sample = [r["rtt_ms"] for r in packets if r["run_id"] in ids
                           and r["accepted"] == accepted and r["completed_by_horizon"]]
                 ecdf(axis, sample, mode + (" valid" if accepted else " observations"), COLORS[mode], style)
-        axis.axvline(100, color="gray", linestyle=":")
+        if deadline_ms is not None:
+            axis.axvline(deadline_ms, color="gray", linestyle=":")
         axis.set(title=profile, ylabel="Fraction of observed samples",
                  xlabel="RTT (ms), replies within horizon")
         axis.legend(fontsize=6)
@@ -130,10 +132,10 @@ def figures(output, items, packets):
                                 squeeze=False, layout="constrained")
     hatches = ("", "//", "xx", "..", "++", "oo", "**")
     for axis, profile in zip(axes[0], profiles):
-        bottom = np.zeros(3)
+        bottom = np.zeros(len(modes))
         for status, hatch in zip(statuses, hatches):
-            counts = [sum(r["profile"] == profile and r["mode"] == mode and r["status"] == status for r in items) for mode in MODES]
-            axis.bar(MODES, counts, bottom=bottom, color=[COLORS[m] for m in MODES],
+            counts = [sum(r["profile"] == profile and r["mode"] == mode and r["status"] == status for r in items) for mode in modes]
+            axis.bar(modes, counts, bottom=bottom, color=[COLORS[m] for m in modes],
                      edgecolor="black", hatch=hatch, label=status)
             bottom += counts
         axis.set(title=profile, ylabel="Planned runs")
@@ -142,13 +144,17 @@ def figures(output, items, packets):
 
 
 # Append comparison images and their interpretation limits to the final report.
-def append_report(output):
+def append_report(output, deadline_ms=None):
+    reference = (
+        f"The {deadline_ms} ms RTT line is a reference. The deadline starts at the planned slot time. "
+        if deadline_ms is not None else ""
+    )
     with (output / "report.md").open("a") as handle:
         handle.write("\n## Transport comparisons\n\nWS: blue; WT-S: orange; WT-D: green. Each network profile is separate.\n\n"
                      "Filled points: valid runs; hollow diamonds / dashed ECDF: unaccepted observations. "
                      "Counts show available/planned runs or pairs. Missing values are never zero. "
                      "RTT ECDF pools returned replies within the horizon (not equal-weight runs); "
-                     "read it with S/U. The 100 ms RTT line is a reference: the deadline starts at the planned slot time. "
+                     f"read it with S/U. {reference}"
                      "Paired differences are descriptive only, without selected-pair tests or confidence intervals.\n")
         for name, title in TITLES.items():
             handle.write(f"\n### {title}\n\n![{title}](figures/{name}.png)\n")
@@ -214,8 +220,11 @@ def extend(series, output):
     with tempfile.TemporaryDirectory(prefix=".comparisons-", dir=output.parent) as temporary:
         stage = Path(temporary) / "report"
         copy_report(source, stage)
-        figures(stage, data["runs"], packets)
-        append_report(stage)
+        deadline = data.get("deadline_ms")
+        if deadline is None:
+            deadline = read(Path("configs/thresholds.json"))["deadline_ms"]
+        figures(stage, data["runs"], packets, deadline)
+        append_report(stage, deadline)
         (stage / "comparison-provenance.json").write_text(json.dumps(dict(
             source_report_sha256=digest(source / "SHA256SUMS"),
             plotting_source_sha256=digest(Path(__file__)),

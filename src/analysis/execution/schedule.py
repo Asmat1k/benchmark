@@ -5,18 +5,20 @@ from pathlib import Path
 
 import numpy as np
 
+DEFAULT_SEED = 20261108
 SERIES = ("smoke", "verify", "diagnostic", "pilot", "main")
 MODES = ("WS", "WT-S", "WT-D")
 PROFILES = ("r20p0", "r20p1", "r80p0", "r80p1")
 
 
 # Generate the seeds for the scheduled runs.
-def seeds(series, series_id, branch, *indexes):
+def seeds(series, series_id, branch, *indexes, master_seed=DEFAULT_SEED):
     identity = int.from_bytes(hashlib.sha256(series_id.encode()).digest()[:8], "big")
     return np.random.Generator(
         np.random.PCG64(
             np.random.SeedSequence(
-                [20261108, identity], spawn_key=(SERIES.index(series), branch, *indexes)
+                [master_seed, identity],
+                spawn_key=(SERIES.index(series), branch, *indexes),
             )
         )
     )
@@ -24,28 +26,36 @@ def seeds(series, series_id, branch, *indexes):
 
 # Create schedule.
 def make_schedule(
-    series, series_id, blocks=20, sessions=4, datagrams=False, baseline=False
+    series,
+    series_id,
+    blocks=20,
+    sessions=4,
+    datagrams=False,
+    baseline=False,
+    *,
+    master_seed=DEFAULT_SEED,
+    profiles=PROFILES,
 ):
     if sessions < 1 or blocks < sessions:
         raise ValueError("each session requires at least one block per profile")
     if baseline and series not in ("smoke", "verify", "diagnostic"):
         raise ValueError("baseline is diagnostic only")
-    rng = seeds(series, series_id, 0)
+    rng = seeds(series, series_id, 0, master_seed=master_seed)
     schedule = dict(
         schema_version=1,
         series=series,
         series_id=series_id,
-        master_seed=20261108,
+        master_seed=master_seed,
         blocks=[],
         runs=[],
     )
     for session in range(sessions):
-        profiles = [
+        session_profiles = [
             p
-            for p in (("baseline",) if baseline else PROFILES)
+            for p in (("baseline",) if baseline else profiles)
             for _ in range(session, blocks, sessions)
         ]
-        for profile in rng.permutation(profiles):
+        for profile in rng.permutation(session_profiles):
             i = len(schedule["blocks"])
             modes = list(rng.permutation(MODES if datagrams else MODES[:2]))
             block = dict(
@@ -77,6 +87,7 @@ def block_runs(schedule, block, index):
                 branch,
                 index,
                 0 if block["design"] == "monitoring" and branch in (1, 2) else j,
+                master_seed=schedule["master_seed"],
             ).bit_generator.random_raw()
         )
         yield dict(
@@ -113,7 +124,13 @@ def replace_block(schedule, attempt_id, reason, remaining):
     if old["status"] == "quarantined":
         raise ValueError("attempt already replaced")
     index = len(blocks)
-    rng = seeds(schedule["series"], schedule["series_id"], 5, index)
+    rng = seeds(
+        schedule["series"],
+        schedule["series_id"],
+        5,
+        index,
+        master_seed=schedule["master_seed"],
+    )
     old.update(status="quarantined", reason=reason)
     new = dict(
         old,

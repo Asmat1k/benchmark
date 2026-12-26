@@ -8,6 +8,7 @@ from admission.admission import checked, leaf_covers, ref, sources
 from admission.browser_admission import current_environment
 from measurement.raw import digest, now, read, require, write
 from execution.schedule import make_schedule
+from series_config import check_compiled, config_hashes, config_root
 
 VERSION = "exploratory-browser-study-v2"
 LIMITS = dict(
@@ -15,6 +16,26 @@ LIMITS = dict(
 )
 POLICY = Path("configs/policies/exploratory.json")
 HISTORY = ("calibration", "generator", "aa")
+
+
+# Derive the same assignments and execution limits for preparation and verification.
+def settings(directory, root):
+    if root.name != "config":
+        return POLICY, LIMITS, make_schedule("main", directory.name, 20, 4, True)
+    policy = root / "policy.json"
+    definition = read(policy)
+    design = definition["design"]
+    limits = {key: definition["limits"][key] for key in LIMITS}
+    schedule = make_schedule(
+        "main",
+        directory.name,
+        design["blocks_per_profile"],
+        design["sessions"],
+        "WT-D" in design["modes"],
+        master_seed=read(root / "plan.json")["master_seed"],
+        profiles=design["profiles"],
+    )
+    return policy, limits, schedule
 
 
 # Validate the supplied data.
@@ -32,12 +53,19 @@ def validate(directory, kind="real", initial=False):
     policy = read(checked(value["policy"]))
     require(policy["execution_policy"] == VERSION, "exploratory policy binding")
     definition = read(checked(policy["document"]))
-    require(value["limits"] == LIMITS, "exploratory execution bounds changed")
+    root = config_root(directory)
+    expected_policy, limits, expected_schedule = settings(directory, root)
+    if "config_hashes" in value:
+        require(
+            definition == read(expected_policy),
+            "policy differs from series configuration",
+        )
+        if initial:
+            check_compiled(root)
+    require(value["limits"] == limits, "exploratory execution bounds changed")
     schedule = read(directory / "schedule.json")
     require(
-        schedule
-        == read(checked(value["schedule"]))
-        == make_schedule("main", directory.name, 20, 4, True),
+        schedule == read(checked(value["schedule"])) == expected_schedule,
         "exploratory fixed schedule changed",
     )
     require(
@@ -51,7 +79,7 @@ def validate(directory, kind="real", initial=False):
         ),
         "exploratory immutable assignment ledger changed",
     )
-    environment = current_environment(checked(value["environment"]))
+    environment = current_environment(checked(value["environment"]), root)
     require(
         value["history"] == {gate: definition["historical"][gate] for gate in HISTORY},
         "exploratory historical disclosure changed",
@@ -78,9 +106,9 @@ def validate(directory, kind="real", initial=False):
         require(
             remaining.total_seconds()
             >= (
-                360
+                limits["run_timeout_seconds"]
                 if (directory / "outcomes.json").exists()
-                else LIMITS["series_budget_seconds"]
+                else limits["series_budget_seconds"]
             ),
             "execution horizon expired",
         )
@@ -110,15 +138,19 @@ def prepare(directory, environment_path, tls):
         "main directory required",
     )
     require(not directory.exists(), "immutable exploratory series already exists")
-    environment = current_environment(environment_path)
+    root = config_root(environment_path.parent)
+    custom = root == environment_path.parent / "config"
+    policy, limits, schedule = settings(directory, root)
+    environment = current_environment(environment_path, root)
     leaf = tls / "server/good/cert.pem"
     require(leaf.read_text() == environment["leaf"], "actual measured TLS required")
     end = (datetime.now(timezone.utc) + timedelta(hours=24)).isoformat()
-    leaf_covers(leaf, end, LIMITS["series_budget_seconds"])
+    leaf_covers(leaf, end, limits["series_budget_seconds"])
     directory.mkdir(parents=True)
     snapshot = directory / "snapshot"
     snapshot.mkdir()
-    schedule = make_schedule("main", directory.name, 20, 4, True)
+    if custom:
+        shutil.copytree(root, directory / "config")
     write(directory / "schedule.json", schedule)
     write(snapshot / "schedule.json", schedule)
     write(
@@ -126,7 +158,7 @@ def prepare(directory, environment_path, tls):
         dict(schema_version=1, series_id=directory.name, attempts=schedule["blocks"]),
     )
     shutil.copyfile(environment_path, snapshot / "environment.json")
-    shutil.copyfile(POLICY, snapshot / "policy-definition.json")
+    shutil.copyfile(policy, snapshot / "policy-definition.json")
     write(
         snapshot / "policy.json",
         dict(
@@ -149,13 +181,15 @@ def prepare(directory, environment_path, tls):
         environment=ref(snapshot / "environment.json"),
         schedule=ref(snapshot / "schedule.json"),
         policy=ref(snapshot / "policy.json"),
-        history={gate: read(POLICY)["historical"][gate] for gate in HISTORY},
+        history={gate: read(policy)["historical"][gate] for gate in HISTORY},
         unperformed=["monitoring", "pilot", "power", "reproduction"],
-        limits=LIMITS,
+        limits=limits,
         limitations="exploratory-observed-system-no-confirmatory-readiness-or-power-claim",
         leaf_pem=str(leaf),
         series_end_utc=end,
     )
+    if custom:
+        value["config_hashes"] = config_hashes(directory / "config")
     write(directory / "admission.json", value)
     validate(directory, initial=True)
     return directory

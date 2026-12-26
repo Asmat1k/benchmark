@@ -13,6 +13,12 @@ test -n "${SERIES_TLS_DIR:-}" || {
   echo 'Persistent SERIES_TLS_DIR required' >&2
   exit 2
 }
+if [ -n "${CONFIG:-}" ]; then
+  cmp "$CONFIG" "$series_dir/config/benchmark.yaml" || {
+    echo 'CONFIG differs from the prepared series. Prepare a new series first.' >&2
+    exit 2
+  }
+fi
 if python3 -c 'import json,sys;sys.exit(json.load(open(sys.argv[1])).get("execution_policy") != "exploratory-browser-study-v2")' "$series_dir/admission.json"; then
   exec python3 -m execution.execution run "$series_dir"
 fi

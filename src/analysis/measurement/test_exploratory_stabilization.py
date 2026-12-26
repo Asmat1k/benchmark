@@ -41,10 +41,33 @@ class ExploratoryQueueTests(unittest.TestCase):
                     wait_limit_s=30,
                 ),
             )
-            plan = dict(execution_policy="finite-browser-study-v1")
+            plan = dict(
+                execution_policy="finite-browser-study-v1",
+                empty_queue_ms=1000,
+                stabilization_timeout_ms=30000,
+            )
             with self.assertRaisesRegex(ValueError, "queues not empty"):
                 validate_stabilization(folder, plan)
             validate_stabilization(folder, plan, exploratory=True)
+            short_plan = dict(plan, empty_queue_ms=300, stabilization_timeout_ms=20000)
+            with self.assertRaisesRegex(ValueError, "stabilization bounds"):
+                validate_stabilization(folder, short_plan, exploratory=True)
+            write(
+                folder / "stabilization.json",
+                dict(
+                    stable=True,
+                    cpu_recovered=True,
+                    attempts=1,
+                    empty_queue_window_ms=300,
+                    wait_limit_s=20,
+                ),
+            )
+            with self.assertRaisesRegex(ValueError, "queue observations missing"):
+                validate_stabilization(folder, short_plan, exploratory=True)
+            (folder / "stabilization-1-queues.jsonl").write_text(
+                (json.dumps(empty) + "\n") * 4
+            )
+            validate_stabilization(folder, short_plan, exploratory=True)
             (folder / "stabilization-1-queues.jsonl").write_text(
                 (json.dumps(nonempty) + "\n") * 11
             )

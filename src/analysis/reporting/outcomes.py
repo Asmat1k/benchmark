@@ -11,12 +11,13 @@ from jsonschema import Draft202012Validator
 from reporting.inference import (
     bootstrap,
     decisions,
-    holm4,
+    holm,
     nearest_rank,
     rank_interval,
     sign_test,
 )
 from measurement.metrics import descriptive, run_metrics
+from measurement.resources import monitoring_summary
 from measurement.raw import (
     ROOT,
     digest,
@@ -27,7 +28,9 @@ from measurement.raw import (
     validate_raw,
     write,
 )
-from execution.schedule import PROFILES, block_runs, seeds
+from execution.schedule import block_runs, seeds
+from execution.execution import is_exploratory
+from series_config import check_compiled, config_root, documents
 
 
 # Compute paired statistics.
@@ -51,18 +54,24 @@ def paired_statistics(schedule, items, config, output, bookkeeping_error=False):
         block["design"] != "comparison" for block in schedule["blocks"]
     ):
         return unavailable
+    plan = config["plan"]
+    profile_ids = [profile["id"] for profile in config["profiles"]["profiles"]]
     modes = set(schedule["blocks"][0]["modes"])
+    expected_modes = set(plan["required_modes"])
+    if plan["include_wt_d"]:
+        expected_modes.add(plan["optional_mode"])
     if (
         any(set(block["modes"]) != modes for block in schedule["blocks"])
         or schedule["series"] == "main"
-        and modes != {"WS", "WT-S", "WT-D"}
+        and modes != expected_modes
+        or schedule["master_seed"] != plan["master_seed"]
     ):
         return unavailable
-    if set(block["profile"] for block in schedule["blocks"]) != set(PROFILES):
+    counts = Counter(block["profile"] for block in schedule["blocks"])
+    if set(counts) != set(profile_ids):
         return unavailable
     if schedule["series"] == "main" and any(
-        sum(block["profile"] == profile for block in schedule["blocks"]) != 20
-        for profile in PROFILES
+        count != plan["preliminary_blocks_per_profile"] for count in counts.values()
     ):
         return unavailable
     if schedule["runs"] != [
@@ -96,11 +105,16 @@ def paired_statistics(schedule, items, config, output, bookkeeping_error=False):
             )
         )
     profiles, provenance, summaries = [], {}, []
-    for index, profile in enumerate(PROFILES):
+    alpha = 0.05 / len(profile_ids)
+    interval_key = "CI9875" if len(profile_ids) == 4 else "CI_adjusted"
+    for index, profile in enumerate(profile_ids):
         members = [pair for pair in pairs if pair["profile"] == profile]
         effects = [pair["D_ms"] for pair in members]
         n = len(members)
-        rng = seeds(schedule["series"], schedule["series_id"], 6, index)
+        rng = seeds(
+            schedule["series"], schedule["series_id"], 6, index,
+            master_seed=plan["master_seed"],
+        )
         state = rng.bit_generator.state
         indices = rng.integers(0, n, size=(config["plan"]["bootstrap_replicates"], n))
         filename = f"bootstrap-{profile}.npz"
@@ -122,9 +136,11 @@ def paired_statistics(schedule, items, config, output, bookkeeping_error=False):
             theta_ms=float(np.median(effects)),
             sign=sign_test(effects),
             CI95=rank_interval(effects),
-            CI9875=rank_interval(effects, 0.0125),
-            fullness=bootstrap([pair["delta_S_pp"] for pair in members], indices),
+            fullness=bootstrap(
+                [pair["delta_S_pp"] for pair in members], indices, 1 - alpha
+            ),
         )
+        result[interval_key] = rank_interval(effects, alpha)
         datagrams = [
             item
             for item in items
@@ -169,7 +185,7 @@ def paired_statistics(schedule, items, config, output, bookkeeping_error=False):
                     )
                 )
     for result, adjusted in zip(
-        profiles, holm4([profile["sign"]["p_raw"] for profile in profiles])
+        profiles, holm([profile["sign"]["p_raw"] for profile in profiles])
     ):
         result["sign"]["p_Holm"] = adjusted
         sample = [
@@ -184,7 +200,7 @@ def paired_statistics(schedule, items, config, output, bookkeeping_error=False):
         )
         result.update(
             decisions(
-                result["CI9875"]["bounds"],
+                result[interval_key]["bounds"],
                 result["fullness"]["bounds"],
                 adjusted,
                 True,
@@ -220,8 +236,9 @@ def paired_statistics(schedule, items, config, output, bookkeeping_error=False):
         descriptive=summaries,
         bootstrap=provenance,
         thresholds=config["thresholds"],
+        interval_key=interval_key,
         limitations=[
-            "Same full-n sign/Holm4/rank intervals/block bootstrap as strict analysis.",
+            "Holm tests and Bonferroni intervals cover every planned profile.",
             "Independent blocks remain an assumption; no confirmatory readiness or power claim.",
             "No overall transport winner; WT-D descriptive only.",
         ],
@@ -489,7 +506,7 @@ def artifact_index(directory):
 
 
 # Run outcome.
-def run_outcome(directory, run, planned, candidates, journal):
+def run_outcome(directory, run, planned, candidates, journal, archived_sources):
     status = journal.get("status", "planned")
     item = dict(
         run_id=run["run_id"],
@@ -520,7 +537,9 @@ def run_outcome(directory, run, planned, candidates, journal):
                 validate_hashes(folder)
                 artifact["integrity"] = "sealed"
             try:
-                validate_raw(folder, directory / "schedule.json")
+                validate_raw(
+                    folder, directory / "schedule.json", archived_sources=archived_sources
+                )
                 artifact["accepted"] = (
                     folder.parent == directory / "raw" and folder.name == run["run_id"]
                 )
@@ -530,16 +549,20 @@ def run_outcome(directory, run, planned, candidates, journal):
             artifact["observations"] = summary
             if artifact["accepted"]:
                 spec = read(folder / "run.json")
+                resources = rows(folder / "resources.jsonl")
                 metrics, _ = run_metrics(
                     rows(folder / "slots.jsonl"),
                     rows(folder / "events.jsonl"),
-                    rows(folder / "resources.jsonl"),
+                    resources,
                     spec["deadline_ms"],
                     spec["horizon_ms"],
                 )
                 item.update(
                     status="complete",
                     reason=None,
+                    monitoring=None
+                    if run.get("monitoring") == "off"
+                    else monitoring_summary(resources, read(folder / "context.json")),
                     metrics={
                         k: v for k, v in metrics.items() if k != "penalized_p95_ms"
                     },
@@ -586,20 +609,28 @@ def compute_outcomes(directory, output):
     schedule = read(directory / "schedule.json")
     runs = schedule["runs"]
     require(len({r["run_id"] for r in runs}) == len(runs), "duplicate planned run ID")
-    context = (
-        read(directory / "context.json")
-        if (directory / "context.json").exists()
-        else dict(
-            config={
-                name: read(ROOT / f"configs/{name}.json")
-                for name in ("plan", "thresholds", "profiles")
-            }
+    root = config_root(directory)
+    archive = directory / "snapshot/source"
+    archived_sources = None
+    if is_exploratory(directory):
+        if root == directory / "config":
+            check_compiled(root)
+        archived_sources = {
+            str(path.relative_to(archive)): digest(path)
+            for path in archive.rglob("*")
+            if path.is_file()
+        }
+        require(
+            archived_sources == read(directory / "admission.json")["source_hashes"],
+            "archived source changed",
         )
-    )
+        if root == ROOT / "configs":
+            root = archive / "configs"
+    config = documents(root)
     planned = (
         3
         if schedule["series"] == "smoke"
-        else context["config"]["plan"]["measurement_slots"]
+        else config["plan"]["measurement_slots"]
     )
     journal = {}
     journal_error = None
@@ -621,6 +652,7 @@ def compute_outcomes(directory, output):
             planned,
             artifacts.get(run["run_id"], []),
             journal.get(run["run_id"], {}),
+            archived_sources,
         )
         items.append(item)
         packets.extend(packet_rows)
@@ -644,6 +676,7 @@ def compute_outcomes(directory, output):
         schedule_sha256=digest(directory / "schedule.json"),
         source_sha256=digest(Path(__file__)),
         planned_runs=len(items),
+        deadline_ms=config["thresholds"]["deadline_ms"],
         planned_slots=planned * len(items),
         status_counts=dict(Counter(r["status"] for r in items)),
         collection_status="complete"
@@ -675,7 +708,7 @@ def compute_outcomes(directory, output):
     result["paired_statistics"] = paired_statistics(
         schedule,
         items,
-        context["config"],
+        config,
         output,
         journal_error is not None
         or bool(artifact_errors)
@@ -769,10 +802,12 @@ def compute_outcomes(directory, output):
         ]
     )
     if statistics["status"] == "available":
+        interval_key = statistics["interval_key"]
+        confidence_pct = 100 * statistics["profiles"][0][interval_key]["confidence"]
         lines.extend(
             [
                 "",
-                "|Profile|Planned pairs|Median ΔQ ms|Holm p|98.75% ΔQ interval ms|Mean ΔS pp|98.75% ΔS interval pp|",
+                f"|Profile|Planned pairs|Median ΔQ ms|Holm p|{confidence_pct:g}% ΔQ interval ms|Mean ΔS pp|{confidence_pct:g}% ΔS interval pp|",
                 "|---|---|---|---|---|---|---|",
             ]
         )
@@ -782,7 +817,7 @@ def compute_outcomes(directory, output):
                 profile["n"],
                 profile["theta_ms"],
                 profile["sign"]["p_Holm"],
-                json_numbers(profile["CI9875"]["bounds"]),
+                json_numbers(profile[interval_key]["bounds"]),
                 profile["fullness"]["estimate"],
                 profile["fullness"]["bounds"],
             )
@@ -796,6 +831,6 @@ def compute_outcomes(directory, output):
     figures(output, items)
     from reporting.comparisons import append_report, figures as comparison_figures
 
-    comparison_figures(output, items, packets)
-    append_report(output)
+    comparison_figures(output, items, packets, result["deadline_ms"])
+    append_report(output, result["deadline_ms"])
     return result

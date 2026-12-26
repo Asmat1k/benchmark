@@ -33,11 +33,17 @@ def sign_test(values):
 def holm4(values):
     if len(values) != 4:
         raise ValueError("Holm requires all four profiles")
-    result = [0.0] * 4
+    return holm(values)
+
+
+# Adjust p-values over the complete family of planned profiles.
+def holm(values):
+    count = len(values)
+    result = [0.0] * count
     previous = 0.0
     # Supply the inline callback for this operation.
-    for rank, index in enumerate(sorted(range(4), key=lambda i: (values[i], i))):
-        previous = min(1.0, max(previous, (4 - rank) * values[index]))
+    for rank, index in enumerate(sorted(range(count), key=lambda i: (values[i], i))):
+        previous = min(1.0, max(previous, (count - rank) * values[index]))
         result[index] = previous
     return result
 

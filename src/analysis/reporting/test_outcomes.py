@@ -35,6 +35,19 @@ class AllOutcomeTests(unittest.TestCase):
         self.run = next(r for r in self.schedule["runs"] if r["mode"] == "WS")
         self.source = self.source_directory / "raw" / self.run["run_id"]
 
+    # Refuse archived settings that differ from the admission inventory.
+    def test_changed_archive_is_rejected(self):
+        write(self.directory / "schedule.json", self.schedule)
+        write(
+            self.directory / "admission.json",
+            dict(execution_policy="exploratory-browser-study-v2", source_hashes={}),
+        )
+        archived = self.directory / "snapshot/source/configs"
+        archived.mkdir(parents=True)
+        write(archived / "plan.json", {"master_seed": 1})
+        with self.assertRaisesRegex(ValueError, "archived source changed"):
+            compute_outcomes(self.directory, self.directory / "output")
+
     # Separate missed slots and local errors from unanswered accepted sends.
     def test_send_diagnostics(self):
         slots = rows(self.source / "slots.jsonl")[:5]
@@ -247,8 +260,9 @@ class AllOutcomeTests(unittest.TestCase):
         self.assertIn("late_after_horizon", (output / "rtt.csv").read_text())
 
     # Compute statistical items.
-    def statistical_items(self):
-        schedule = make_schedule("main", "statistical-test-v2", 20, 4, True)
+    def statistical_items(self, schedule=None):
+        if schedule is None:
+            schedule = make_schedule("main", "statistical-test-v2", 20, 4, True)
         items = [
             dict(
                 run_id=run["run_id"],
@@ -264,7 +278,8 @@ class AllOutcomeTests(unittest.TestCase):
             for run in schedule["runs"]
         ]
         config = {
-            name: read(Path(f"configs/{name}.json")) for name in ("plan", "thresholds")
+            name: read(Path(f"configs/{name}.json"))
+            for name in ("plan", "thresholds", "profiles")
         }
         return schedule, items, config
 
@@ -291,6 +306,37 @@ class AllOutcomeTests(unittest.TestCase):
         )
         actual = np.load(output / "bootstrap-r20p0.npz")["indices"]
         np.testing.assert_array_equal(actual, expected)
+
+    # Adjust paired inference for two configured profiles without datagrams.
+    def test_custom_design_and_bootstrap(self):
+        profiles = ("r40p2", "r60p3")
+        schedule = make_schedule(
+            "main", "custom", 10, 2, master_seed=17, profiles=profiles
+        )
+        _, items, config = self.statistical_items(schedule)
+        config["plan"].update(
+            master_seed=17, preliminary_blocks_per_profile=10, sessions=2,
+            include_wt_d=False, bootstrap_replicates=50,
+        )
+        config["profiles"]["profiles"] = [dict(id=p) for p in profiles]
+        result = paired_statistics(schedule, items, config, self.directory)
+        self.assertEqual(result["status"], "available")
+        self.assertEqual(len(result["pairs"]), 20)
+        for profile in result["profiles"]:
+            self.assertNotIn("WT_D", profile)
+            self.assertEqual(profile["sign"]["p_Holm"], 4 / 2**10)
+            self.assertEqual(profile["CI_adjusted"]["confidence"], 0.975)
+            self.assertEqual(profile["fullness"]["confidence"], 0.975)
+        expected = seeds("main", "custom", 6, 0, master_seed=17).integers(
+            0, 10, size=(50, 10)
+        )
+        with np.load(self.directory / "bootstrap-r40p2.npz") as archive:
+            np.testing.assert_array_equal(archive["indices"], expected)
+        config["plan"]["include_wt_d"] = True
+        self.assertEqual(
+            paired_statistics(schedule, items, config, self.directory)["status"],
+            "unavailable",
+        )
 
     # Check failed or null main run never uses other complete pairs.
     def test_failed_or_null_main_run_never_uses_other_complete_pairs(self):

@@ -5,9 +5,10 @@ from pathlib import Path
 import yaml
 from jsonschema import Draft202012Validator
 
+from series_config import BROWSER_START_MS
+
 CONFIGS = Path(__file__).resolve().parents[2] / "configs"
 CPU_RECOVERY_MS = 10000
-BROWSER_START_MS = 15000
 
 
 class ConfigLoader(yaml.SafeLoader):
@@ -68,7 +69,12 @@ def validate_settings(config):
 
 # Validate a YAML file and derive the documents consumed by the benchmark.
 def load(path):
-    config = yaml.load(Path(path).read_text(), Loader=ConfigLoader)
+    return parse(Path(path).read_bytes())
+
+
+# Validate the exact input bytes that will be archived with the series.
+def parse(source):
+    config = yaml.load(source, Loader=ConfigLoader)
     json.dumps(config, allow_nan=False)
     schema = json.loads((CONFIGS / "schemas/benchmark.schema.json").read_text())
     error = next(Draft202012Validator(schema).iter_errors(config), None)
@@ -169,9 +175,11 @@ def main():
     if (args.command == "compile") != (args.output is not None):
         parser.error("only compile requires an output directory")
     try:
-        config = load(args.input)
+        source = args.input.read_bytes()
+        config = parse(source)
         if args.command == "compile":
             compile_config(config, args.output)
+            (args.output / "benchmark.yaml").write_bytes(source)
         elif args.command == "show":
             show(config)
         else:

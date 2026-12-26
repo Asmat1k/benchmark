@@ -74,8 +74,8 @@ def validate_hashes(folder):
 def validate_stabilization(folder, plan, exploratory=False):
     stabilization = read(folder / "stabilization.json")
     require(
-        stabilization["empty_queue_window_ms"] >= 1000
-        and stabilization["wait_limit_s"] <= 30,
+        stabilization["empty_queue_window_ms"] == plan["empty_queue_ms"]
+        and stabilization["wait_limit_s"] * 1000 == plan["stabilization_timeout_ms"],
         "stabilization bounds",
     )
     queues = [q for q in read(folder / "qdisc-stable.json") if q["kind"] == "netem"]
@@ -111,7 +111,9 @@ def validate_stabilization(folder, plan, exploratory=False):
     )
     recovered = comparison["status"] == "passed"
     snapshots = rows(folder / f"stabilization-{attempt}-queues.jsonl")
-    empty_window = len(snapshots) == 11 and all(
+    queue_sample_ms = 100
+    expected_snapshots = 1 + plan["empty_queue_ms"] // queue_sample_ms
+    empty_window = len(snapshots) == expected_snapshots and all(
         len([q for q in snapshot if q["kind"] == "netem"]) == 2
         and all(
             q["backlog"] == q["qlen"] == 0 for q in snapshot if q["kind"] == "netem"
@@ -120,7 +122,7 @@ def validate_stabilization(folder, plan, exploratory=False):
     )
     if exploratory:
         require(
-            snapshots
+            len(snapshots) == expected_snapshots
             and all(
                 len([q for q in snapshot if q["kind"] == "netem"]) == 2
                 for snapshot in snapshots
@@ -159,7 +161,15 @@ def diagnostic_interval(schedule, default):
 
 
 # Validate raw.
-def validate_raw(folder, schedule_file, config_root=ROOT / "configs"):
+def validate_raw(folder, schedule_file, config_root=None, *, archived_sources=None):
+    from series_config import config_root as series_config_root, documents
+
+    selected = series_config_root(schedule_file.parent)
+    compiled = selected == schedule_file.parent / "config"
+    if archived_sources is not None and not compiled:
+        selected = schedule_file.parent / "snapshot/source/configs"
+    if config_root is None or compiled:
+        config_root = selected
     checksums = validate_hashes(folder)
     manifest = read(folder / "manifest.json")
     snapshot = folder / "schedule.json"
@@ -205,18 +215,13 @@ def validate_raw(folder, schedule_file, config_root=ROOT / "configs"):
         "protocol/config hash",
     )
     config = read(folder / "config.json")
-    require(
-        config
-        == {
-            p: read(config_root / f"{p}.json")
-            for p in ("plan", "thresholds", "profiles")
-        },
-        "config mismatch",
-    )
-    for name, value in config.items():
-        Draft202012Validator(
-            read(ROOT / "configs/schemas" / f"{name}.schema.json")
-        ).validate(value)
+    require(config == documents(config_root), "config mismatch")
+    if not compiled:
+        for name, value in config.items():
+            schema = read(ROOT / "configs/schemas" / f"{name}.schema.json")
+            if archived_sources is not None and name == "thresholds":
+                schema["properties"]["max_lag_p99_ms"] = {"const": 5}
+            Draft202012Validator(schema).validate(value)
     security = read(folder / manifest["security"]["path"])
     require(
         security["secure_context"]
@@ -253,6 +258,12 @@ def validate_raw(folder, schedule_file, config_root=ROOT / "configs"):
     )
     spec = read(folder / "run.json")
     smoke = manifest["series"] == "smoke"
+    if compiled and not smoke:
+        limits = read(selected / "policy.json")["limits"]
+        require(
+            spec.get("checkpoint_interval_ms") == limits["checkpoint_interval_ms"],
+            "checkpoint interval differs from policy",
+        )
     sizes = (
         (1, 3)
         if smoke
@@ -487,7 +498,8 @@ def validate_raw(folder, schedule_file, config_root=ROOT / "configs"):
 
             admission = read(schedule_file.parent / "admission.json")
             require(
-                admission["source_hashes"] == sources(),
+                admission["source_hashes"]
+                == (sources() if archived_sources is None else archived_sources),
                 "exploratory raw source changed",
             )
             require(
@@ -569,7 +581,7 @@ def validate_raw(folder, schedule_file, config_root=ROOT / "configs"):
         else "configs/contracts/protocol.json"
     )
     require(
-        context_snapshot(folder, protocol_path)
+        context_snapshot(folder, protocol_path, selected)
         == context
         == read(schedule_file.parent / "context.json"),
         "environment changed: context",
@@ -619,7 +631,7 @@ def validate_raw(folder, schedule_file, config_root=ROOT / "configs"):
         require(set(snapshot["endpoints"]) == {"browser", "server"}, "path/endpoints")
         for settings in snapshot["endpoints"].values():
             require(
-                "mtu 1500" in settings
+                f"mtu {config['profiles']['mtu']} " in settings.replace("\n", " ")
                 and all(
                     f"{f}: off" in settings
                     for f in (

@@ -47,6 +47,7 @@ comparison-test:
 .PHONY: exploratory-prepare
 # Готовит новую исследовательскую серию с окружением ENVIRONMENT и сертификатами SERIES_TLS_DIR.
 exploratory-prepare:
+	@if [ -n "$$CONFIG" ]; then cmp "$$CONFIG" "$$(dirname "$(ENVIRONMENT)")/config/benchmark.yaml"; fi
 	docker run --rm --network none -e PYTHONDONTWRITEBYTECODE=1 -e BENCH_RELEASE_COMMIT="$$(git rev-parse HEAD)" -v "$(CURDIR):/bench" -v "$(CURDIR):$(CURDIR)" -w /bench wswt-bench-analyzer:dev python -B -m admission.exploratory prepare "$(SERIES_DIR)" --environment "$(ENVIRONMENT)" --tls "$(SERIES_TLS_DIR)"
 
 # Запускает регрессионные тесты анализа на тестовых данных.
@@ -106,3 +107,11 @@ validate-config show-plan:
 	@docker run --rm -i --network none -v "$(CURDIR):/bench:ro" -w /bench \
 		wswt-bench-analyzer:dev \
 		python -B -m benchmark_config $(if $(filter show-plan,$@),show,validate) /dev/stdin < "$(CONFIG)"
+
+.PHONY: prepare-config
+# Подготавливает параметры новой проверочной серии до измерения среды.
+prepare-config:
+	@case "$(SERIES_DIR)" in *..*|*[!A-Za-z0-9_./-]*) exit 2 ;; results/verify/measurement/?*) ;; *) exit 2 ;; esac
+	@test ! -e "$(SERIES_DIR)/config"
+	@docker run --rm -i --network none -v "$(CURDIR):/bench" -w /bench wswt-bench-analyzer:dev \
+		python -B -m benchmark_config compile /dev/stdin "$(SERIES_DIR)/config" < "$(CONFIG)"

@@ -8,7 +8,7 @@ device() {
 disable_offloads() {
   ethtool -K "$1" gro off gso off tso off lro off
   ethtool -k "$1" | awk '/^(generic-receive-offload|generic-segmentation-offload|tcp-segmentation-offload|large-receive-offload):/ { print; n++; if ($2 != "off") exit 1 } END { if (n != 4) exit 1 }'
-  test "$(cat "/sys/class/net/$1/mtu")" = 1500
+  test "$(cat "/sys/class/net/$1/mtu")" = "$2"
 }
 case "$1" in
 link)
@@ -16,9 +16,9 @@ link)
   ip addr del "$2/24" dev "$iface"
   ip link set "$iface" down
   ip link add "$3" type veth peer name bench0 netns 1
-  ip link set "$3" up
+  ip link set "$3" mtu "$4" up
   ip addr add "$2/24" dev "$3"
-  disable_offloads "$3"
+  disable_offloads "$3" "$4"
   ;;
 init)
   iface=$(device "$2")
@@ -27,14 +27,14 @@ init)
     ip link set "$iface" down
   fi
   iface=bench0
-  ip link set "$iface" up
+  ip link set "$iface" mtu "$5" up
   ip addr add "$2/24" dev "$iface"
-  disable_offloads "$iface"
+  disable_offloads "$iface" "$5"
   ip route replace "$3/32" via "$4" dev "$iface"
   ip route get "$3"
   ;;
 router)
-  for addr in 172.28.10.2 172.28.20.2; do disable_offloads "$(device "$addr")"; done
+  for addr in 172.28.10.2 172.28.20.2; do disable_offloads "$(device "$addr")" 1500; done
   iptables -P FORWARD DROP
   iptables -A FORWARD -s 172.28.10.10 -d 172.28.20.10 -j ACCEPT
   iptables -A FORWARD -s 172.28.20.10 -d 172.28.10.10 -j ACCEPT
@@ -50,7 +50,7 @@ profile)
   fi
   rate=$(jq -er .rate_mbit_s /profiles.json)
   limit=$(jq -er .limit_packets /profiles.json)
-  jq -e '.mtu==1500 and .jitter_ms==0 and .correlation_pct==0' /profiles.json >/dev/null
+  jq -e '.jitter_ms==0 and .correlation_pct==0' /profiles.json >/dev/null
   test "$3" != "$4"
   for addr in 172.28.20.2 172.28.10.2; do
     iface=$(device "$addr")

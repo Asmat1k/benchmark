@@ -1,6 +1,38 @@
 from measurement.raw import require
 
 
+# Describe resource pressure without filtering measured outcomes.
+def monitoring_summary(records, context):
+    thresholds = context["config"]["thresholds"]
+    cpu_limit = thresholds["max_cpu_pct_exclusive"]
+    throttle_limit = thresholds["max_throttling_pct_exclusive"]
+    roles = {}
+    for service in context["services"]:
+        role = service["role"]
+        if role not in ("browser", "server"):
+            continue
+        samples = [r for r in records if r["role"] == role]
+        cores = service["cpu"] / 1e9
+        peak = max(100 * r["cpu_usage_usec"] / r["interval_usec"] for r in samples)
+        cpu = peak / cores if cores > 0 else None
+        throttle = (
+            100
+            * sum(r["throttled_usec"] for r in samples)
+            / sum(r["interval_usec"] for r in samples)
+        )
+        roles[role] = dict(
+            peak_cpu_pct_limit=cpu,
+            throttling_pct=throttle,
+            cpu_within_limit=cpu < cpu_limit if cpu is not None else None,
+            throttling_within_limit=throttle < throttle_limit,
+        )
+    return dict(
+        max_cpu_pct_exclusive=cpu_limit,
+        max_throttling_pct_exclusive=throttle_limit,
+        roles=roles,
+    )
+
+
 # Validate resources.
 def validate_resources(records, window):
     require(

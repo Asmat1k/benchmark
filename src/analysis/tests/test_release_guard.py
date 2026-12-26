@@ -100,7 +100,7 @@ class ReleaseGuardTests(unittest.TestCase):
                 target.parent.mkdir(parents=True, exist_ok=True)
                 shutil.copyfile(Path("docker") / name, target)
             (base / "docker/lib/controller-client.sh").write_text(
-                "controller_request() { printf 'baseline 1 2 b0-a0-m0 90\\n'; }\n"
+                "controller_request() { printf 'baseline 1 2 b0-a0-m0 90 5000 1000 30000 0\\n'; }\n"
             )
             (base / "src").mkdir()
             (base / "src/app.py").write_text("original\n")

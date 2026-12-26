@@ -1,10 +1,16 @@
+import contextlib
 import copy
+import io
 import os
 import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import patch
 
+import yaml
+
+from benchmark_config import CONFIGS, compile_config, load
+from execution.record import run_spec
 from admission import exploratory
 from admission.admission import admit, ref
 from measurement.raw import read, write
@@ -129,6 +135,67 @@ class ExploratoryAdmissionTests(unittest.TestCase):
             read(directory / "admission.json")["history"], self.value["history"]
         )
         self.assertFalse(Path("results/verify").exists())
+
+    # Carry non-default settings through admission, resumption and the browser input.
+    def test_configured_series(self):
+        check = Path("results/verify/measurement/check")
+        check.mkdir(parents=True)
+        write(
+            check / "schedule.json",
+            make_schedule("smoke", "check", 1, 1, baseline=True),
+        )
+        write(
+            check / "ledger.json",
+            dict(attempts=read(check / "schedule.json")["blocks"]),
+        )
+        write(check / "context.json", {})
+        data = yaml.safe_load((CONFIGS / "benchmark.yaml").read_text())
+        data["experiment"].update(
+            seed=17, blocks_per_profile=3, sessions=2, modes=["WS", "WT-S"]
+        )
+        data["traffic"].update(interval_ms=25, warmup_slots=20, measurement_slots=100)
+        data["network"]["profiles"] = [dict(id="r40p2", delay_ms=20, loss_pct=2)]
+        data["execution"].update(run_timeout_seconds=200, checkpoint_interval_ms=500)
+        data["thresholds"].update(horizon_ms=40000, deadline_ms=80)
+        source = check / "benchmark.yaml"
+        source.write_text(yaml.safe_dump(data))
+        root = check / "config"
+        compile_config(load(source), root)
+        source.rename(root / "benchmark.yaml")
+        smoke = check / "smoke.partial"
+        smoke.mkdir()
+        with contextlib.redirect_stdout(io.StringIO()) as selection:
+            run_spec(check, 0, smoke)
+        self.assertEqual(selection.getvalue().split()[4], "56")
+        leaf = Path("build/tls/server/good/cert.pem")
+        leaf.parent.mkdir(parents=True)
+        leaf.write_text("actual-leaf")
+        directory = Path("results/main/custom")
+        self.sources.return_value = {str(leaf): ref(leaf)["sha256"]}
+        with patch.dict(os.environ, BENCH_RELEASE_COMMIT="a" * 40):
+            exploratory.prepare(directory, check / "context.json", Path("build/tls"))
+        (root / "benchmark.yaml").write_text("changed")
+        self.assertEqual(
+            admit(directory, initial=True)["limits"]["run_timeout_seconds"], 200
+        )
+        schedule = read(directory / "schedule.json")
+        self.assertEqual(
+            schedule,
+            make_schedule("main", "custom", 3, 2, master_seed=17, profiles=["r40p2"]),
+        )
+        self.assertEqual(len(schedule["runs"]), 6)
+        partial = directory / "test.partial"
+        partial.mkdir()
+        with contextlib.redirect_stdout(io.StringIO()):
+            run_spec(directory, 0, partial)
+        spec = read(partial / "run.json")
+        self.assertEqual(spec["checkpoint_interval_ms"], 500)
+        self.assertEqual(spec["interval_ms"], 25)
+        self.assertEqual(spec["measurement_slots"], 100)
+        self.assertEqual(spec["deadline_ms"], 80)
+        (directory / "config/thresholds.json").write_text("{}")
+        with self.assertRaisesRegex(ValueError, "configuration changed"):
+            admit(directory)
 
     # Check measured environment leaf must match mounted leaf.
     def test_measured_environment_leaf_must_match_mounted_leaf(self):

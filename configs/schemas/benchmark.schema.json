@@ -104,8 +104,8 @@
       "properties": {
         "max_cpu_pct_exclusive": {"$ref": "#/$defs/exclusiveLimit"},
         "max_throttling_pct_exclusive": {"$ref": "#/$defs/exclusiveLimit"},
-        "max_timer_step_ms": {"type": "number", "exclusiveMinimum": 0},
-        "max_timer_p99_ms": {"type": "number", "exclusiveMinimum": 0}
+        "max_timer_step_ms": {"const": 0.1},
+        "max_timer_p99_ms": {"const": 0.1}
       }
     },
     "calibration": {

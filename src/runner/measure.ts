@@ -27,7 +27,9 @@ try {
   /** Capture the current page measurement snapshot. */
   const stopCheckpoints =
     process.env.BENCH_CHECKPOINT === "yes"
-      ? checkpointMeasurement("/tmp/page.partial.json", run.run_id, () => readSnapshot(page))
+      ? checkpointMeasurement("/tmp/page.partial.json", run.run_id, run.checkpoint_interval_ms, () =>
+          readSnapshot(page),
+        )
       : async () => {};
   let result;
   try {

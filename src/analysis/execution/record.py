@@ -1,6 +1,12 @@
 import argparse
 from pathlib import Path
 
+from series_config import (
+    BROWSER_START_MS,
+    SMOKE_TIMEOUT_SECONDS,
+    config_root,
+    documents,
+)
 from execution.series import advance, bind_context, validate_context, queue
 from measurement.raw import (
     diagnostic_interval,
@@ -99,30 +105,35 @@ def bind_run_context(directory, index, partial):
 # Run spec.
 def run_spec(directory, index, partial):
     schedule, run = runnable_run(directory, index, partial)
-    plan, thresholds = (
-        read(Path("configs/plan.json")),
-        read(Path("configs/thresholds.json")),
-    )
+    root = config_root(directory)
+    config = documents(root)
+    plan, thresholds = config["plan"], config["thresholds"]
+    from execution.execution import is_exploratory
+
+    exploratory = is_exploratory(directory)
     smoke = schedule["series"] == "smoke"
     require(
         not (directory / "raw" / run["run_id"]).exists(), "immutable run already exists"
     )
     (partial / "schedule.json").write_bytes((directory / "schedule.json").read_bytes())
-    write(
-        partial / "run.json",
-        {k: run[k] for k in ("run_id", "nonce", "mode")}
-        | dict(
-            warmup_slots=1 if smoke else plan["warmup_slots"],
-            measurement_slots=3 if smoke else plan["measurement_slots"],
-            interval_ms=diagnostic_interval(schedule, plan["interval_ms"]),
-            queue_limit_bytes=plan["queue_limit_bytes"],
-            deadline_ms=thresholds["deadline_ms"],
-            horizon_ms=thresholds["horizon_ms"],
-        ),
+    spec = {k: run[k] for k in ("run_id", "nonce", "mode")}
+    spec.update(
+        warmup_slots=1 if smoke else plan["warmup_slots"],
+        measurement_slots=3 if smoke else plan["measurement_slots"],
+        interval_ms=diagnostic_interval(schedule, plan["interval_ms"]),
+        queue_limit_bytes=plan["queue_limit_bytes"],
+        deadline_ms=thresholds["deadline_ms"],
+        horizon_ms=thresholds["horizon_ms"],
     )
-    from execution.execution import is_exploratory
-
-    if is_exploratory(directory):
+    if exploratory:
+        policy = read(
+            root / "policy.json"
+            if root == directory / "config"
+            else root / "policies/exploratory.json"
+        )
+        spec["checkpoint_interval_ms"] = policy["limits"]["checkpoint_interval_ms"]
+    write(partial / "run.json", spec)
+    if exploratory:
         (partial / "exploratory-execution").touch()
         write(
             partial / "execution-policy.json",
@@ -142,12 +153,20 @@ def run_spec(directory, index, partial):
 
         write(partial / "collection-sources.json", sources())
     (partial / "monitoring-mode").write_text(run.get("monitoring", "on"))
+    duration_ms = (spec["warmup_slots"] + spec["measurement_slots"]) * plan[
+        "interval_ms"
+    ]
+    timeout = (duration_ms + spec["horizon_ms"] + BROWSER_START_MS + 999) // 1000
     print(
         run["profile"],
         run["forward_seed"],
         run["reverse_seed"],
         run["run_id"],
-        30 if smoke else 90,
+        max(SMOKE_TIMEOUT_SECONDS, timeout) if smoke else timeout,
+        plan["min_pause_ms"],
+        plan["empty_queue_ms"],
+        plan["stabilization_timeout_ms"],
+        int(smoke),
     )
 
 
@@ -180,10 +199,7 @@ def complete(directory, index, partial):
     )
     write(
         partial / "config.json",
-        {
-            p: read(Path("configs") / f"{p}.json")
-            for p in ("plan", "thresholds", "profiles")
-        },
+        documents(config_root(directory)),
     )
     write(
         partial / "provenance.json",
