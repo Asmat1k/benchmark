@@ -73,7 +73,7 @@ class DashboardTests(unittest.TestCase):
         handler = object.__new__(backend.Handler)
         handler.server = Mock(jobs=self.jobs)
         with patch("backend.running", return_value="final-test"), patch("backend.data_api.get") as read:
-            for path in ("/api/results", "/api/file", "/api/launch"):
+            for path in ("/api/results", "/api/file", "/api/comparison", "/api/launch"):
                 with self.assertRaises(ValueError):
                     handler.read(path, {})
             read.assert_not_called()
@@ -138,6 +138,31 @@ class DashboardTests(unittest.TestCase):
         chunk = self.jobs.output(0)
         self.assertIn("план", chunk["text"])
         self.assertEqual(self.jobs.output(chunk["offset"])["text"], "")
+
+    # Retry only failed analysis and invalidate its local success marker on a new failure.
+    def test_analysis_retry(self):
+        body = {"action": "analyze", "series": self.series.name}
+        (self.series / "config").mkdir()
+        (self.series / "config/benchmark.yaml").touch()
+        marker = self.series / "analysis-exit.json"
+        with patch("backend.subprocess.Popen") as spawn, patch(
+            "backend.threading.Thread.start", lambda thread: thread.run()
+        ), patch("data_api.RETRIES", self.series.parent / ".retries"):
+            for name in ("../bad", self.series.name):
+                with self.assertRaises(ValueError):
+                    self.jobs.submit("/api/run", {**body, "series": name})
+            spawn.assert_not_called()
+            marker.write_text('{"exit_code": 1}')
+            (self.series / "derived").mkdir()
+            (self.series / "derived/report.md").touch()
+            (self.series / "derived/analysis.json").touch()
+            spawn.return_value.wait.return_value = 0
+            self.jobs.submit("/api/run", body)
+            self.assertEqual(spawn.call_args.args[0], ["make", "analyze", "SERIES=results/main/final-test"])
+            self.assertEqual(backend.data_api.analysis_code(self.series), 0)
+            self.assertEqual(json.loads(marker.read_text())["exit_code"], 1)
+            marker.write_text('{"exit_code": 2}')
+            self.assertEqual(backend.data_api.analysis_code(self.series), 2)
 
     # Preserve process tracking if the isolation probe fails after launch.
     def test_probe_failure(self):

@@ -3,3 +3,4 @@ dist/
 .venv/
 *.tsbuildinfo
 .DS_Store
+.retries/

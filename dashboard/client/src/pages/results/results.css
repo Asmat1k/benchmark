@@ -23,3 +23,16 @@
   gap: 14px;
   overflow-wrap: anywhere;
 }
+.result-figure {
+  margin-top: 16px;
+}
+.result-figure:fullscreen {
+  display: flex;
+  flex-direction: column;
+  padding: 20px;
+  background: var(--panel);
+}
+.result-figure:fullscreen .result-chart {
+  flex: 1;
+  min-height: 0;
+}

@@ -1,3 +1,4 @@
+import { profileLabel } from '../../shared/presentation'
 import { Alert, Card, Table, Tooltip, Typography } from 'antd'
 import { formatEstimate, type Pair } from './analysis'
 
@@ -23,7 +24,7 @@ export function Pairs({ pairs }: { pairs: Pair[] }) {
         pagination={false}
         scroll={{ x: 'max-content' }}
         columns={[
-          { title: 'Профиль', dataIndex: 'profile' },
+          { title: 'Профиль', dataIndex: 'profile', render: profileLabel },
           { title: 'Пар', dataIndex: 'n' },
           {
             title: (

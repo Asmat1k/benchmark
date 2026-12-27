@@ -6,6 +6,7 @@ const checkInterval = 2000
 
 // Poll the active series while visible and refresh the archive when the stand becomes idle.
 export function useMonitoring(paused: boolean, viewingResults: boolean) {
+  const [updated, setUpdated] = useState<number>()
   const [status, setStatus] = useState<Status>()
   const [history, setHistory] = useState<Series[]>([])
   const [detail, setDetail] = useState<Detail>()
@@ -23,6 +24,7 @@ export function useMonitoring(paused: boolean, viewingResults: boolean) {
         const state: Status = await request('status')
         if (cancelled) return
         setStatus(state)
+        setUpdated(Date.now())
         if (state.busy) historyLoaded = false
         if (state.running) {
           const current = await request('progress?id=' + encodeURIComponent(state.running))
@@ -56,5 +58,5 @@ export function useMonitoring(paused: boolean, viewingResults: boolean) {
     }
   }, [paused, viewingResults])
 
-  return { status, setStatus, history, detail, error }
+  return { updated, status, setStatus, history, detail, error }
 }

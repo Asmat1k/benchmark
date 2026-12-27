@@ -1,10 +1,12 @@
 import codecs
+import hashlib
 import json
 import mimetypes
 import re
 from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
+from statistics import median
 
 import config_api
 
@@ -81,6 +83,8 @@ def progress(directory, detail=True):
         id=directory.name, total=len(schedule), complete=counts["complete"],
         running=counts["running"], failed=failed, finished=counts["complete"] + failed,
         report=child(directory, "derived/report.md").is_file(),
+        analysis_failed=bool(analysis_code(directory)),
+        ended_utc=max((row["ended_utc"] for row in outcomes.values() if row.get("ended_utc")), default=None),
         deadline_utc=state.get("deadline_utc"), started_utc=state.get("started_utc"),
     )
     if detail:
@@ -137,7 +141,8 @@ def figures(directory):
 # Keep statistical decisions and missing observations as recorded by the analyzer.
 def results(directory):
     derived = child(directory, "derived")
-    analysis = read(derived, "analysis.json")
+    code = analysis_code(directory)
+    analysis = {} if code else read(derived, "analysis.json")
     keys = ("run_id", "mode", "profile", "status", "reason", "Q_ms", "S_pct", "U_pct")
     runs = [{key: run.get(key) for key in keys} for run in analysis.get("runs", [])]
     files = []
@@ -149,7 +154,64 @@ def results(directory):
     if child(directory, "config/benchmark.yaml").is_file():
         files.append("benchmark.yaml")
     return dict(runs=runs, pairs=(analysis.get("paired_statistics") or {}).get("profiles", []),
-                files=sorted(files), exit_code=read(directory, "analysis-exit.json").get("exit_code"))
+                files=sorted(files), exit_code=code)
+
+
+# Compare saved settings without exposing host details or reading raw observations.
+def comparison(directory):
+    admission = read(directory, "admission.json")
+    environment = read(directory, "snapshot/environment.json")
+    services = {row["role"]: row["id"] for row in environment.get("services", [])}
+    plan = read(directory, "config/plan.json")
+    network = read(directory, "config/profiles.json")
+    profiles = {row["id"]: row for row in network.pop("profiles", [])}
+    limits = read(directory, "config/thresholds.json")
+    modes = sorted({run["mode"] for run in read(directory, "schedule.json")["runs"]})
+    summary = progress(directory, False)
+    settings = {
+        "Методика": admission.get("execution_policy"),
+        "Версия кода": admission.get("release_commit"),
+        "Среда": fingerprint([environment["host"], environment["vm"]])
+                 if "host" in environment and "vm" in environment else None,
+        "Образ Chromium": services.get("browser"),
+        "Образ сервера": services.get("server"),
+        "Образ роутера": services.get("router"),
+        "Параметры сети": fingerprint(network),
+        "Канал, Мбит/с": network.get("rate_mbit_s"),
+        "MTU": network.get("mtu"),
+        "Джиттер, мс": network.get("jitter_ms"),
+        "Транспорты": ", ".join(modes),
+        "Профили": ", ".join(sorted(profiles)) or None,
+        "Интервал, мс": plan.get("interval_ms"),
+        "Кадр, байт": plan.get("frame_bytes"),
+        "Слоты прогрева": plan.get("warmup_slots"),
+        "Слоты измерения": plan.get("measurement_slots"),
+        "Очередь, байт": plan.get("queue_limit_bytes"),
+        "Дедлайн, мс": limits.get("deadline_ms"),
+        "Горизонт, мс": limits.get("horizon_ms"),
+        "Блоков на профиль": plan.get("preliminary_blocks_per_profile"),
+        "Сессии": plan.get("sessions"),
+        "Успешные прогоны": f'{summary["complete"]} / {summary["total"]}',
+    }
+    groups = {}
+    if not summary["analysis_failed"]:
+        for run in read(directory, "derived/analysis.json").get("runs", []):
+            if run["status"] == "complete" and run["profile"] in profiles:
+                groups.setdefault((run["profile"], run["mode"]), []).append(run)
+    metrics = []
+    for (profile, mode), runs in groups.items():
+        row = dict(profile=profile, mode=mode, network=fingerprint(profiles[profile]))
+        for key in ("Q_ms", "S_pct", "U_pct"):
+            values = [run[key] for run in runs if run.get(key) is not None]
+            row[key] = dict(value=median(values) if values else None, n=len(values))
+        metrics.append(row)
+    return dict(settings=settings, metrics=metrics, failed=summary["analysis_failed"],
+                incomplete=summary["complete"] != summary["total"])
+
+
+# Produce a stable identifier for comparison of archived JSON objects.
+def fingerprint(value):
+    return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest() if value else None
 
 
 # Route dashboard requests to read-only series data or the configuration editor.
@@ -182,6 +244,8 @@ def get(path, query):
         return progress(directory)
     if path == "/api/log":
         return log_chunk(directory, query)
+    if path == "/api/comparison":
+        return comparison(directory)
     if path == "/api/results":
         return results(directory)
     if path == "/api/file":
@@ -200,3 +264,24 @@ def get(path, query):
 # Save validated configuration through the editor.
 def save(body):
     return config_api.save(body)
+
+
+RETRIES = Path(__file__).resolve().parents[1] / ".retries"
+
+
+# Bind a successful manual retry to the automatic failure and its exact replacement report.
+def retry_key(directory):
+    files = [child(directory, name) for name in ("analysis-exit.json", "derived/report.md", "derived/analysis.json")]
+    if all(path.is_file() for path in files):
+        return fingerprint([directory.name, *(path.stat().st_mtime_ns for path in files)])
+    return None
+
+
+# Preserve the controller's original exit record when a dashboard retry succeeds.
+def analysis_code(directory):
+    code = read(directory, "analysis-exit.json").get("exit_code")
+    if code:
+        key = retry_key(directory)
+        if key and child(RETRIES, key).is_file():
+            return 0
+    return code

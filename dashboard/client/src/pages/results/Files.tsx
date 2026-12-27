@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Download } from 'lucide-react'
-import { Card, Select, Tooltip, Typography } from 'antd'
+import { Card, Image, Select, Tooltip, Typography } from 'antd'
 
 // Build a same-origin URL to an allowlisted result file.
 export function fileUrl(id: string, name: string) {
@@ -38,7 +38,7 @@ export function Files({ id, files }: { id: string; files: string[] }) {
             style={{ width: '100%' }}
             options={preview.map((value) => ({ value }))}
           />
-          {name.endsWith('.png') ? <img src={fileUrl(id, name)} alt={name} /> : <pre>{text}</pre>}
+          {name.endsWith('.png') ? <Image width="100%" src={fileUrl(id, name)} alt={name} /> : <pre>{text}</pre>}
         </Card>
       )}
       <Card title="Скачать файлы">

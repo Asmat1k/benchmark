@@ -2,7 +2,9 @@ export type Job = { series?: string; action: string; started: number; exit: numb
 export type Status = {
   busy: boolean
   running: string | null
-  prepared: { id: string; budget: number
+  prepared: {
+    id: string
+    budget: number
     created_utc?: string
     series_end_utc?: string
     latest_start_utc?: string
@@ -24,6 +26,8 @@ export type Plan = {
 export type Series = {
   id: string
   report: boolean
+  ended_utc?: string | null
+  analysis_failed?: boolean
   complete: number
   total: number
   finished: number
@@ -54,6 +58,6 @@ export async function request(path: string, body?: object) {
     body && { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) },
   )
   const data = await response.json()
-  if (!response.ok) throw Error(data.error)
+  if (!response.ok) throw Object.assign(Error(data.error), { status: response.status })
   return data
 }

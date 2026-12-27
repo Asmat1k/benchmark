@@ -1,7 +1,10 @@
 import { useState } from 'react'
-import { App, Button, Flex, Layout, Grid, Menu, Tag, Tooltip } from 'antd'
+import { Button, Flex, Layout, Grid, Menu, Tag, Tooltip } from 'antd'
 import {
   Activity,
+  History,
+  Columns2,
+  BookOpen,
   ChartNoAxesCombined,
   CircleHelp,
   ClipboardCheck,
@@ -20,19 +23,30 @@ import type { Page } from '../shared/pages'
 
 const sections = {
   overview: { label: 'Обзор', icon: LayoutDashboard },
-  settings: { label: 'Настройки', icon: Settings2 },
-  checks: { label: 'Проверки', icon: ClipboardCheck },
-  experiment: { label: 'Эксперимент', icon: FlaskConical },
+  history: { label: 'История', icon: History },
+  compare: { label: 'Сравнение серий', icon: Columns2 },
+  help: { label: 'Методика', icon: BookOpen },
+  settings: { label: 'Конфигурации', icon: Settings2 },
+  checks: { label: 'Диагностика', icon: ClipboardCheck },
+  experiment: { label: 'Запуск серии', icon: FlaskConical },
   monitoring: { label: 'Мониторинг', icon: Activity },
   results: { label: 'Результаты', icon: ChartNoAxesCombined },
   terminal: { label: 'Журналы', icon: SquareTerminal },
 } satisfies Record<Page, { label: string; icon: typeof Activity }>
 
-const menu = Object.entries(sections).map(([key, { label, icon: Icon }]) => ({
-  key,
-  label,
-  icon: <Icon size={18} />,
-}))
+// Keep collapsed icons in the same order as the expanded groups.
+function item(key: Page) {
+  const { label, icon: Icon } = sections[key]
+  return { key, label, icon: <Icon size={18} /> }
+}
+
+const menu = [
+  item('overview'),
+  { type: 'group' as const, label: 'Эксперименты', children: [item('experiment'), item('monitoring'), item('history')] },
+  { type: 'group' as const, label: 'Исследование', children: [item('results'), item('compare')] },
+  { type: 'group' as const, label: 'Стенд', children: [item('settings'), item('checks'), item('terminal')] },
+  item('help'),
+]
 
 // Render responsive navigation and the dashboard controls.
 export default function Navigation({
@@ -45,6 +59,8 @@ export default function Navigation({
   toggle,
   error,
   status,
+  updated,
+  docker,
   busy,
   children,
 }: {
@@ -57,10 +73,11 @@ export default function Navigation({
   toggle: () => void
   error: string
   status?: Status
+  updated?: number
+  docker?: string
   busy: boolean
   children: React.ReactNode
 }) {
-  const { modal } = App.useApp()
   const desktop = Grid.useBreakpoint().lg
   const [compact, setCompact] = useState(false)
   const [mobileOpen, setMobileOpen] = useState(false)
@@ -70,7 +87,7 @@ export default function Navigation({
     <Layout style={{ minHeight: '100vh' }}>
       <Layout.Sider
         theme={dark ? 'dark' : 'light'}
-        width={228}
+        width={248}
         trigger={null}
         collapsedWidth={desktop ? 80 : 0}
         collapsed={collapsed}
@@ -83,7 +100,7 @@ export default function Navigation({
           id="dashboard-menu"
           mode="inline"
           selectedKeys={[page]}
-          items={menu}
+          items={collapsed ? menu.flatMap((entry) => 'children' in entry ? entry.children : [entry]) : menu}
           onClick={({ key }) => {
             setMobileOpen(false)
             show(key as Page)
@@ -108,8 +125,10 @@ export default function Navigation({
       <Layout>
         <Layout.Header>
           <Flex justify="space-between" align="center">
-            <Flex gap={10} align="center">
-              <span className="location">Локальный стенд</span>
+            <Flex gap={10} align="center" style={{ minWidth: 0 }}>
+              <span className="location">{status?.running || status?.prepared?.id || 'Локальный стенд'}</span>
+              {desktop && docker && <Tooltip title="По последней ручной проверке окружения"><Tag>Docker · {docker}</Tag></Tooltip>}
+              {desktop && updated && <span className="last-update">Обновлено в {new Date(updated).toLocaleTimeString('ru')}</span>}
             </Flex>
             <Flex align="center" gap={12}>
               <Tag color={error ? 'red' : busy ? 'gold' : 'green'}>
@@ -132,34 +151,8 @@ export default function Navigation({
                   {desktop ? 'Выйти' : null}
                 </Button>
               </Tooltip>
-              <Tooltip title="Как начать">
-                <Button
-                  aria-label="Справка"
-                  type="text"
-                  icon={<CircleHelp size={20} />}
-                  onClick={() =>
-                    modal.info({
-                      title: 'Первый эксперимент',
-                      content: (
-                        <>
-                          <p>
-                            Для короткой серии выберите один профиль, один блок и одну сессию. Выберите бюджет
-                            и сохраните копию.
-                          </p>
-                          <p>
-                            Запустите Docker на Linux ARM64 без эмуляции. Отключите автоматический переход
-                            в спящий режим. Для допуска нужны 2 CPU, 4 109 484 032 байта памяти Docker и 10 ГиБ
-                            свободного места на хосте и в Docker.
-                          </p>
-                          <p>
-                            Подготовьте серию в разделе «Эксперимент». Запустите её в течение суток. Паузы
-                            входят в бюджет.
-                          </p>
-                        </>
-                      ),
-                    })
-                  }
-                />
+              <Tooltip title="Методика и первый запуск">
+                <Button aria-label="Справка" type="text" icon={<CircleHelp size={20} />} onClick={() => show('help')} />
               </Tooltip>
               <Tooltip title="Переключить светлую и тёмную темы.">
                 <Button
@@ -176,18 +169,6 @@ export default function Navigation({
           <Flex vertical gap={20}>
             <Flex align="center" justify="space-between" wrap gap={12}>
               <h1>{sections[page].label}</h1>
-              {page === 'overview' && (
-                <Tooltip title="Проверить план и подготовить серию перед запуском.">
-                  <Button
-                    type="primary"
-                    size="large"
-                    icon={<FlaskConical size={18} />}
-                    onClick={() => show('experiment')}
-                  >
-                    Новый эксперимент
-                  </Button>
-                </Tooltip>
-              )}
             </Flex>
             {children}
           </Flex>

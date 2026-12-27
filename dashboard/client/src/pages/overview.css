@@ -1,0 +1,24 @@
+.overview-next {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+  gap: 18px;
+  overflow-wrap: anywhere;
+}
+.overview-next .ant-card-body {
+  display: flex;
+  height: 100%;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 12px;
+}
+.overview-next h3 {
+  margin: 0;
+  font-size: 18px;
+}
+.overview-next button {
+  margin-top: auto;
+}
+.overview-next .ant-tag {
+  max-width: 100%;
+  white-space: normal;
+}

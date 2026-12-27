@@ -1,4 +1,4 @@
-import { profileLabel } from '../shared/presentation'
+import { colors, profileLabel } from '../shared/presentation'
 import type { Page } from '../shared/pages'
 import { useState } from 'react'
 import { Alert, Button, Card, Flex, Progress, Tag, Tooltip } from 'antd'
@@ -29,10 +29,9 @@ export default function ActivityStatus({
       ? 'Подготовка серии'
       : job?.action === 'start'
         ? job.exit === null ? 'Ожидание запуска контроллера' : 'Эксперимент'
-        : 'Базовые проверки')
+        : job?.action === 'analyze' ? 'Повторный анализ' : 'Базовые проверки')
   return (
     <>
-      {' '}
       {current ? (
         <Card
           title={current.id}
@@ -40,8 +39,8 @@ export default function ActivityStatus({
             <Flex wrap gap={8}>
               <Button onClick={() => show('monitoring')}>Мониторинг</Button>
               <Tooltip title="Посмотреть вывод и ошибки текущей серии.">
-              <Button onClick={() => show('terminal')}>Журнал</Button>
-            </Tooltip>
+                <Button onClick={() => show('terminal')}>Журнал</Button>
+              </Tooltip>
             </Flex>
           }
         >
@@ -59,7 +58,7 @@ export default function ActivityStatus({
           </Flex>
           <Flex vertical gap={6} style={{ marginTop: 16 }}>
             {recentRuns?.map((run) => (
-              <Flex key={run.run_id} gap={10} align="center">
+              <Flex key={run.run_id} wrap gap={10} align="center">
                 <Tag
                   color={run.status === 'complete' ? 'green' : run.status === 'running' ? 'blue' : 'orange'}
                 >
@@ -73,7 +72,7 @@ export default function ActivityStatus({
                           ? 'Отклонён'
                           : 'Ошибка'}
                 </Tag>
-                {run.run_id} · {run.mode} · {profileLabel(run.profile)}
+                {run.run_id} <Tag color={colors[run.mode]}>{run.mode}</Tag> {profileLabel(run.profile)}
               </Flex>
             ))}
           </Flex>

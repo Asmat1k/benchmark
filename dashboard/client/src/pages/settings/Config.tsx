@@ -8,13 +8,14 @@ import { type FileState, request, templatePath, values } from './configApi'
 
 type Props = {
   onDirty: (value: boolean) => void
+  snapshot?: string
   config: string
   onConfig: (path: string) => void
   busy: boolean
 }
 
 // Edit a draft while preserving YAML comments and immutable series settings.
-export default function Config({ onDirty, config, onConfig, busy }: Props) {
+export default function Config({ snapshot, onDirty, config, onConfig, busy }: Props) {
   const [file, setFile] = useState<FileState>()
   const [source, setSource] = useState('')
   const [section, setSection] = useState('experiment')
@@ -26,7 +27,7 @@ export default function Config({ onDirty, config, onConfig, busy }: Props) {
   const [reset, setReset] = useState(0)
   const [raw, setRaw] = useState(false)
   const [changes, setChanges] = useState<string[]>()
-  const dirty = file && source !== file.source
+  const dirty = file && (!!snapshot || source !== file.source)
   useEffect(() => onDirty(!!dirty), [dirty, onDirty])
   useEffect(() => {
     if (!dirty) return
@@ -56,9 +57,17 @@ export default function Config({ onDirty, config, onConfig, busy }: Props) {
     let active = true
     setFile(undefined)
     setProblem('')
-    request(config)
-      .then((data) => {
-        if (active) load(data, config)
+    request(snapshot ? templatePath : config)
+      .then(async (data) => {
+        if (!active) return
+        if (!snapshot) return load(data, config)
+        const response = await fetch('/api/file?' + new URLSearchParams({ id: snapshot, name: 'benchmark.yaml' }))
+        if (!response.ok) throw Error('Не удалось открыть снимок серии.')
+        const text = await response.text()
+        const preview = await request(templatePath, { preview: true, source: text })
+        if (!active) return
+        load({ ...data, source: text, plan: preview.plan }, templatePath)
+        setName('copy-' + snapshot)
       })
       .catch((error) => {
         if (active) setProblem(error.message)
@@ -66,7 +75,7 @@ export default function Config({ onDirty, config, onConfig, busy }: Props) {
     return () => {
       active = false
     }
-  }, [config])
+  }, [config, snapshot])
 
   // Discard validation results whenever the text changes.
   function edit(text: string) {
@@ -81,7 +90,7 @@ export default function Config({ onDirty, config, onConfig, busy }: Props) {
   async function restoreDefaults() {
     setPending(true)
     try {
-      const defaults = config === templatePath ? file! : await request(templatePath)
+      const defaults = !snapshot && config === templatePath ? file! : await request(templatePath)
       edit(defaults.source)
       setPlan(defaults.plan)
       setReset((count) => count + 1)
@@ -102,7 +111,7 @@ export default function Config({ onDirty, config, onConfig, busy }: Props) {
     setPending(true)
     try {
       const preview = action !== 'save'
-      const original = destination === config ? file?.source : undefined
+      const original = !snapshot && destination === config ? file?.source : undefined
       const result = await request(destination, { source, original, preview })
       setPlan(result.plan)
       if (action === 'save') {
@@ -134,7 +143,7 @@ export default function Config({ onDirty, config, onConfig, busy }: Props) {
         type="error"
         title={problem}
         action={
-          config !== templatePath && (
+          (snapshot || config !== templatePath) && (
             <Tooltip title="Загрузить исходный файл benchmark.yaml.">
               <Button onClick={() => onConfig(templatePath)}>Открыть шаблон</Button>
             </Tooltip>
@@ -146,12 +155,13 @@ export default function Config({ onDirty, config, onConfig, busy }: Props) {
     )
   return (
     <Flex vertical gap="middle">
+      {snapshot && <Alert type="info" title={'Копия снимка ' + snapshot} description="Сохраните под новым именем. Исходная серия останется без изменений." />}
       <Flex wrap align="center" gap="small">
         <Select
           aria-label="Файл конфигурации"
           disabled={locked}
           style={{ width: 280, maxWidth: '100%' }}
-          value={config}
+          value={snapshot ? 'Снимок ' + snapshot : config}
           options={file.files.map((value) => ({ value }))}
           onChange={(path) => {
             if (!dirty || confirm('Отменить изменения и открыть другой файл?')) {
@@ -171,7 +181,7 @@ export default function Config({ onDirty, config, onConfig, busy }: Props) {
           <Button
             disabled={!dirty || pending}
             onClick={() => {
-              load(file, config)
+              load(file, snapshot ? templatePath : config)
               setStatus('')
             }}
             icon={<RotateCcw size={15} />}
@@ -250,7 +260,7 @@ export default function Config({ onDirty, config, onConfig, busy }: Props) {
               />
               <Tooltip
                 title={
-                  destination === config
+                  !snapshot && destination === config
                     ? 'Проверить изменения перед обновлением файла.'
                     : 'Проверить настройки перед сохранением в новый файл.'
                 }
@@ -261,7 +271,7 @@ export default function Config({ onDirty, config, onConfig, busy }: Props) {
                   disabled={locked || !name || destination === templatePath}
                   onClick={() => check('review')}
                 >
-                  {destination === config ? 'Сохранить' : 'Сохранить копию'}
+                  {!snapshot && destination === config ? 'Сохранить' : 'Сохранить копию'}
                 </Button>
               </Tooltip>
             </Flex>

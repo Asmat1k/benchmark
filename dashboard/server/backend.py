@@ -156,6 +156,13 @@ class Jobs:
             isolated = action == "start" and body.get("isolated", True) is True
             if action == "start":
                 command = experiment(series, env)
+            elif action == "analyze":
+                if not isinstance(series, str) or not re.fullmatch(r"[a-zA-Z0-9_-]+", series):
+                    raise ValueError("Недопустимый идентификатор серии.")
+                directory = data_api.child(MAIN, series)
+                if not data_api.analysis_code(directory) or not data_api.child(directory, "config/benchmark.yaml").is_file():
+                    raise ValueError("Повторный анализ доступен после ошибки анализа серии со снимком.")
+                command = ["make", "analyze", f"SERIES=results/main/{series}"]
             elif action in (*CHECKS, "all", "prepare"):
                 config = config_api.path_for(body.get("config") or "configs/benchmark.yaml")
                 if not config.is_file():
@@ -179,6 +186,8 @@ class Jobs:
                                            stdout=output, stderr=subprocess.STDOUT, start_new_session=True)
             self.job = dict(action=action, started=time.time(), exit=None, isolated=isolated,
                             series=series if action == "start" else None)
+            if action == "analyze":
+                self.job["analysis_id"] = series
             if isolated:
                 until = time.monotonic() + LOCK_ATTEMPTS * LOCK_INTERVAL_SECONDS
                 while time.monotonic() < until:
@@ -196,7 +205,16 @@ class Jobs:
 
     # Leave the detached executor independent of dashboard shutdown.
     def wait(self, process, job):
-        job["exit"] = process.wait()
+        code = process.wait()
+        if job["action"] == "analyze" and not code:
+            try:
+                key = data_api.retry_key(MAIN / job["analysis_id"])
+                if key:
+                    data_api.RETRIES.mkdir(exist_ok=True)
+                    data_api.child(data_api.RETRIES, key).touch()
+            except (OSError, ValueError):
+                self.log.write("Не удалось сохранить статус анализа в панели.\n".encode())
+        job["exit"] = code
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -265,7 +283,7 @@ class Handler(BaseHTTPRequestHandler):
             return self.server.jobs.status()
         if path == "/api/log" and "id" not in query:
             return self.server.jobs.output(int(query.get("offset", "0")))
-        if path in ("/api/results", "/api/file") and self.server.jobs.status()["busy"]:
+        if path in ("/api/results", "/api/file", "/api/comparison") and self.server.jobs.status()["busy"]:
             raise ValueError("Аналитика приостановлена до завершения работы стенда.")
         if path == "/api/file" and query.get("name") == "command.log" and "id" not in query:
             jobs = self.server.jobs

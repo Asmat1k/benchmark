@@ -114,17 +114,6 @@ h1 {
 .metrics .ant-statistic-title {
   color: #d5e4ff;
 }
-.tile {
-  display: flex;
-  padding: 13px;
-  border-radius: 14px;
-  background: #4783ff18;
-  color: var(--accent);
-}
-.shortcut .ant-btn {
-  color: var(--ink);
-  font-size: 16px;
-}
 .caption {
   color: var(--muted);
   margin-top: 5px;
@@ -202,4 +191,21 @@ h1 {
 }
 .log-info {
   color: #8ccaff;
+}
+.location {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.last-update {
+  font-size: 12px;
+  white-space: nowrap;
+}
+.ant-layout-header > .ant-flex > .ant-flex:last-child {
+  flex-shrink: 0;
+}
+@media (max-width: 1180px) {
+  .last-update {
+    display: none;
+  }
 }

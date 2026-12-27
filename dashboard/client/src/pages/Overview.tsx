@@ -1,8 +1,80 @@
 import { duration } from '../shared/duration'
 import type { Page } from '../shared/pages'
 import { Button, Card, Col, Flex, Row, Statistic, Table, Tag, Tooltip } from 'antd'
-import { ArrowRight, ChevronRight, ClipboardCheck, Settings2, ShieldCheck } from 'lucide-react'
-import { Plan, Series } from '../shared/api'
+import { ArrowRight, Settings2 } from 'lucide-react'
+import { Detail, Plan, Series, Status } from '../shared/api'
+
+import { colors } from '../shared/presentation'
+import { readNotes } from '../shared/notes'
+import type { Readiness } from './Checks'
+import './overview.css'
+
+type Step = { title: string; detail: string; action: string; page: Page }
+
+// Prefer the active controller and completed results over expired admission data.
+function nextStep(status: Status, series?: Series, current?: Detail): Step {
+  const prepared = status.prepared
+  if (status.running)
+    return {
+      title: 'Идёт сбор данных',
+      detail: current?.remaining_seconds === 0
+        ? 'Контроллер завершает работу.'
+        : current?.remaining_seconds
+          ? 'Ожидаемое окончание сбора — ' +
+            new Date(Date.now() + current.remaining_seconds * 1000).toLocaleString('ru')
+          : 'Пока нет данных для прогноза.',
+      action: 'Открыть мониторинг',
+      page: 'monitoring',
+    }
+  if (!status.busy && series?.analysis_failed)
+    return {
+      title: 'Ошибка анализа',
+      detail: series.id + ' · Сохранённый отчёт может быть устаревшим.',
+      action: 'Проверить результаты',
+      page: 'results',
+    }
+  if (status.busy || status.job?.exit)
+    return {
+      title: status.busy ? 'Стенд занят' : 'Последняя команда завершилась с ошибкой',
+      detail: 'Подробности выполнения доступны в журнале.',
+      action: 'Открыть журналы',
+      page: 'terminal',
+    }
+  if (series && series.finished === series.total)
+    return {
+      title: series.report ? 'Сбор завершён' : 'Сбор завершён, отчёт пока недоступен',
+      detail: series.id,
+      action: series.report ? 'Посмотреть результаты' : 'Проверить анализ',
+      page: 'results',
+    }
+  if (series?.deadline_utc && Date.parse(series.deadline_utc) <= Date.now())
+    return {
+      title: 'Бюджет серии исчерпан',
+      detail: series.id,
+      action: 'Открыть результаты',
+      page: 'results',
+    }
+  if (prepared?.blocked)
+    return {
+      title: 'Запуск недоступен',
+      detail: prepared.blocked,
+      action: 'Подготовить новую серию',
+      page: 'experiment',
+    }
+  if (prepared)
+    return {
+      title: series?.started_utc ? 'Остались прогоны' : 'Серия подготовлена',
+      detail: prepared.id + ' · Запуск использует сохранённый снимок настроек.',
+      action: series?.started_utc ? 'Условия продолжения' : 'Перейти к запуску',
+      page: 'experiment',
+    }
+  return {
+    title: 'Новая серия',
+    detail: 'Выберите настройки ниже. Подготовка проверит сеть и выполнит пробные измерения.',
+    action: 'Перейти к подготовке',
+    page: 'experiment',
+  }
+}
 
 // Summarize the selected plan and recent series.
 export default function Overview({
@@ -11,7 +83,9 @@ export default function Overview({
   history,
   busy,
   running,
-  select,
+  status,
+  readiness,
+  current,
   show,
 }: {
   config: string
@@ -19,19 +93,64 @@ export default function Overview({
   history: Series[]
   busy: boolean
   running?: string | null
-  select: (id?: string) => void
-  show: (page: Page) => void
+  status?: Status
+  readiness?: Readiness
+  current?: Detail
+  show: (page: Page, id?: string) => void
 }) {
+  const series = history.find((item) => item.id === status?.prepared?.id)
+  const step = status && nextStep(status, series, current)
   return (
     <>
+      <div className="overview-next">
+        <Card loading={!step}>
+          {step && (
+            <>
+              <h3>{step.title}</h3>
+              <span className="caption">{step.detail}</span>
+              <Button
+                type="primary"
+                disabled={busy && !['monitoring', 'terminal'].includes(step.page)}
+                onClick={() => {
+                  show(step.page, step.page === 'results' ? series?.id : undefined)
+                }}
+              >
+                {step.action} <ArrowRight size={16} />
+              </Button>
+            </>
+          )}
+        </Card>
+        <Card>
+          <h3>Окружение стенда</h3>
+          {readiness ? (
+            <>
+              <span className="caption">
+                Проверено {new Date(readiness.checked_at * 1000).toLocaleString('ru')}
+              </span>
+              <Flex wrap gap={6}>
+                {readiness.checks.map((check) => (
+                  <Tooltip key={check.name} title={check.value}>
+                    <Tag color={check.ok === null ? 'default' : check.ok ? 'success' : 'error'}>
+                      {check.ok === null ? '—' : check.ok ? '✓' : '✕'} {check.name}
+                    </Tag>
+                  </Tooltip>
+                ))}
+              </Flex>
+            </>
+          ) : (
+            <span className="caption">В этой вкладке ещё не проверяли Docker, подсети и место на диске.</span>
+          )}
+          <Button onClick={() => show('checks')}>Открыть диагностику</Button>
+        </Card>
+      </div>
       <Card className="blueprint" variant="borderless">
         <Flex align="center" justify="space-between" wrap gap={16}>
           <div>
-            <div className="eyebrow">ПЛАН ЭКСПЕРИМЕНТА</div>
+            <div className="eyebrow">ПЛАН НОВОЙ СЕРИИ</div>
             <h2>{config.split('/').pop()}</h2>
             <Flex gap={8}>
               {plan?.modes.map((mode) => (
-                <Tag key={mode}>{mode}</Tag>
+                <Tag key={mode} style={{ background: colors[mode] }}>{mode}</Tag>
               ))}
             </Flex>
           </div>
@@ -62,50 +181,18 @@ export default function Overview({
           <p>Откройте настройки для проверки плана.</p>
         )}
       </Card>
-      <Row gutter={[18, 18]}>
-        {(
-          [
-            [ClipboardCheck, 'Проверки стенда', 'Сборка, сеть, TLS и пробные измерения', 'checks'],
-            [ShieldCheck, 'Изолированный запуск', 'Отключение панели при старте серии', 'experiment'],
-          ] as const
-        ).map(([Icon, title, description, destination]) => (
-          <Col xs={24} lg={12} key={String(title)}>
-            <Card hoverable className="shortcut" onClick={() => show(destination)}>
-              <Flex align="center" gap={16}>
-                <span className="tile">{<Icon />}</span>
-                <div style={{ flex: 1 }}>
-                  <Tooltip
-                    title={
-                      destination === 'checks'
-                        ? 'Выбрать проверку или запустить базовый набор.'
-                        : 'Выбрать режим и запустить подготовленную серию.'
-                    }
-                  >
-                    <Button type="link" style={{ padding: 0, height: 'auto', fontWeight: 600 }}>
-                      {String(title)}
-                    </Button>
-                  </Tooltip>
-                  <div className="caption">{String(description)}</div>
-                </div>
-                <ChevronRight size={18} />
-              </Flex>
-            </Card>
-          </Col>
-        ))}
-      </Row>
       <Card
         title="Последние серии"
         extra={
-          <Tooltip title="Открыть графики и отчёты сохранённых серий.">
+          <Tooltip title="Открыть историю экспериментов.">
             <Button
               type="link"
               disabled={busy}
               onClick={() => {
-                select(undefined)
-                show('results')
+                show('history')
               }}
             >
-              Все результаты <ArrowRight size={15} />
+              История <ArrowRight size={15} />
             </Button>
           </Tooltip>
         }
@@ -119,17 +206,16 @@ export default function Overview({
             {
               title: 'Серия',
               render: (_, item) => (
-                <Tooltip title="Посмотреть метрики и файлы этой серии.">
+                <Tooltip title={item.id}>
                   <Button
                     style={{ padding: 0 }}
                     type="link"
                     disabled={busy}
                     onClick={() => {
-                      select(item.id)
-                      show('results')
+                      show('results', item.id)
                     }}
                   >
-                    {item.id}
+                    {readNotes(item.id).name || item.id}
                   </Button>
                 </Tooltip>
               ),
@@ -145,12 +231,14 @@ export default function Overview({
               render: (_, item) =>
                 item.id === running ? (
                   <Tag color="blue">В работе</Tag>
+                ) : item.analysis_failed ? (
+                  <Tag color="red">Ошибка анализа</Tag>
                 ) : item.failed ? (
                   <Tag color="orange">С ошибками · {item.failed}</Tag>
                 ) : item.finished === item.total ? (
                   <Tag color="green">Завершена</Tag>
                 ) : (
-                  <Tag>Ожидает</Tag>
+                  <Tag>{item.started_utc ? 'Остановлена' : 'Ожидает'}</Tag>
                 ),
             },
           ]}

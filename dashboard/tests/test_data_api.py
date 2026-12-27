@@ -98,6 +98,41 @@ class DashboardDataTest(unittest.TestCase):
         self.assertEqual(result["runs"][0]["S_pct"], 0)
         self.assertEqual(data_api.get("/api/file", dict(name="report.md"))[0].decode(), "Отчёт")
 
+    # Leave retries accessible when the analyzer published an incomplete file.
+    def test_failed_analysis(self):
+        derived = self.directory / "derived"
+        derived.mkdir()
+        (derived / "analysis.json").write_text('{"runs":[')
+        (self.directory / "analysis-exit.json").write_text('{"exit_code":1}')
+        result = data_api.get("/api/results", {})
+        self.assertEqual(result["exit_code"], 1)
+        self.assertEqual(result["runs"], [])
+
+    # Keep missing metrics separate from zeros and exclude unsuccessful runs.
+    def test_comparison(self):
+        config = self.directory / "config"
+        config.mkdir()
+        profiles = config / "profiles.json"
+        profiles.write_text('{"profiles":[{"id":"p","egress_delay_ms":10}]}')
+        (config / "plan.json").write_text('{"frame_bytes":512}')
+        derived = self.directory / "derived"
+        derived.mkdir()
+        runs = [dict(mode="WS", profile="p", status=status, Q_ms=q, S_pct=s)
+                for status, q, s in (("complete", None, 0), ("complete", 9, 20), ("failed", 70, 5))]
+        (derived / "analysis.json").write_text(json.dumps(dict(runs=runs)))
+        result = data_api.get("/api/comparison", dict(id="synthetic"))
+        self.assertEqual(result["settings"]["Кадр, байт"], 512)
+        self.assertTrue(result["incomplete"])
+        row, = result["metrics"]
+        self.assertEqual(row["Q_ms"], dict(value=9, n=1))
+        self.assertEqual(row["S_pct"], dict(value=10, n=2))
+        self.assertEqual(row["U_pct"], dict(value=None, n=0))
+        profiles.write_text('{"profiles":[{"id":"p","egress_delay_ms":25}]}')
+        updated = data_api.get("/api/comparison", dict(id="synthetic"))
+        self.assertNotEqual(updated["metrics"][0]["network"], row["network"])
+        (self.directory / "analysis-exit.json").write_text('{"exit_code":1}')
+        self.assertEqual(data_api.get("/api/comparison", {})["metrics"], [])
+
     # Resume at the first unread byte of a split multibyte character.
     def test_log_cursor(self):
         (self.directory / "overnight.log").write_text("aя")
