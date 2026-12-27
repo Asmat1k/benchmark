@@ -36,7 +36,7 @@ mkdir -p "$SERIES_TLS_DIR"
 docker run --rm --network none -v "$SERIES_TLS_DIR:/out" --entrypoint testcert wswt-bench-server:dev /out
 
 make prepare-config SERIES_DIR="$CHECK"
-docker run --rm --network none -v "$PWD:/bench" -w /bench wswt-bench-analyzer:dev python -B -m execution.schedule smoke "$CHECK" --blocks 1 --sessions 1 --baseline
+docker run --rm --network none -e BENCH_CONFIG_DIR="$CHECK/config" -v "$PWD:/bench" -w /bench wswt-bench-analyzer:dev python -B -m execution.schedule smoke "$CHECK" --blocks 1 --sessions 1 --baseline
 make measure SERIES_DIR="$CHECK" RUN_INDEX=0
 make exploratory-prepare SERIES_DIR="$SERIES" ENVIRONMENT="$CHECK/context.json" SERIES_TLS_DIR="$SERIES_TLS_DIR"
 ```
@@ -57,7 +57,6 @@ caffeinate -ims make experiment SERIES_DIR="$SERIES" ALLOW_REAL_EXPERIMENTS=yes
 
 ```sh
 make analyze SERIES="$SERIES"
-# Для исторической неполной серии: добавить ARGS=--all-outcomes
 ```
 
 Исторические статусы calibration/generator failed и A/A partial сохранены в политике; текущий режим исследовательский, без заявления полной приёмки или мощности 80%. Многочасовая перекалибровка не является условием этого пути. Старые строгие интерфейсы `calibrate`, `generator`, `timer`, `aa`, `monitoring`, `pilot`, `power`, `verify`, `freeze` остаются отдельными командами Make.
