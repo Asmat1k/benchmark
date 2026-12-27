@@ -1,0 +1,158 @@
+import fcntl
+import json
+import subprocess
+import sys
+import tempfile
+import threading
+import unittest
+from http.client import HTTPConnection
+from pathlib import Path
+from unittest.mock import Mock, patch
+
+import backend
+
+
+class DashboardTests(unittest.TestCase):
+    # Recreate the minimum preparation contract in a temporary directory.
+    def setUp(self):
+        temporary = tempfile.TemporaryDirectory()
+        self.addCleanup(temporary.cleanup)
+        root = Path(temporary.name).resolve()
+        primary = root / "results/main"
+        latest = root / "build/latest-experiment"
+        self.series = primary / "final-test"
+        self.series.mkdir(parents=True)
+        tls = root / "build/series-tls/final-test/server/good"
+        tls.mkdir(parents=True)
+        (tls / "cert.pem").touch()
+        latest.write_text("results/main/final-test")
+        self.admission = self.series / "admission.json"
+        self.admission.write_text(json.dumps({"limits": {"series_budget_seconds": 1800}}))
+        self.config = root / "configs/benchmark.yaml"
+        self.config.parent.mkdir()
+        self.config.touch()
+        self.jobs = backend.Jobs()
+        self.addCleanup(self.jobs.log.close)
+        paths = patch.multiple(backend, ROOT=root, LATEST=latest, MAIN=primary)
+        paths.start()
+        self.addCleanup(paths.stop)
+
+    # Refuse stale selections, arbitrary commands and excessive budgets before spawn.
+    def test_rejections(self):
+        with patch("backend.subprocess.Popen") as popen:
+            for body in ({"action": "start", "series": "wrong"}, {"action": "build; ls"}):
+                with self.assertRaises(ValueError):
+                    self.jobs.submit("/api/run", body)
+            self.admission.write_text(json.dumps({"limits": {"series_budget_seconds": 1801}}))
+            with self.assertRaises(ValueError):
+                self.jobs.submit("/api/run", {"action": "start", "series": "final-test"})
+            popen.assert_not_called()
+
+    # Reject an oversized plan even if a stale browser enables preparation.
+    def test_prepare_limit(self):
+        with patch("backend.config_api.path_for", return_value=self.config), patch(
+            "backend.config_api.plan_for", return_value={"series_budget_seconds": 1801}
+        ), patch("backend.subprocess.Popen") as spawn:
+            with self.assertRaisesRegex(ValueError, "30 минут"):
+                self.jobs.submit("/api/run", {"action": "prepare"})
+            spawn.assert_not_called()
+
+    # An existing lock file is harmless once the external process releases it.
+    def test_busy(self):
+        with (self.series / "execution.flock").open("w") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            self.assertTrue(self.jobs.status()["busy"])
+            with self.assertRaises(ValueError):
+                self.jobs.submit("/api/run", {"action": "build"})
+        self.assertFalse(self.jobs.status()["busy"])
+
+    # Prevent old browser tabs from requesting analysis during a run.
+    def test_analysis_paused(self):
+        handler = object.__new__(backend.Handler)
+        handler.server = Mock(jobs=self.jobs)
+        with patch("backend.running", return_value="final-test"), patch("backend.data_api.get") as read:
+            for path in ("/api/results", "/api/file"):
+                with self.assertRaises(ValueError):
+                    handler.read(path, {})
+            read.assert_not_called()
+
+    # Match Linux locks by both device and inode.
+    def test_linux_lock(self):
+        path = self.series / "execution.flock"
+        path.touch()
+        stat = path.stat()
+        device = f"{backend.os.major(stat.st_dev):x}:{backend.os.minor(stat.st_dev):x}"
+        row = f"1: FLOCK ADVISORY WRITE 123 {device}:{stat.st_ino} 0 EOF"
+        with patch("backend.sys.platform", "linux"), patch.object(Path, "read_text", return_value=row):
+            self.assertEqual(backend.running(), self.series.name)
+
+    # Keep UTF-8 output intact if a transfer breaks in the middle of a letter.
+    def test_log_cursor(self):
+        self.jobs.log.write("АБ".encode())
+        with patch("backend.LOG_CHUNK", 3):
+            self.assertEqual(self.jobs.output(0), {"text": "А", "offset": 2})
+            self.assertEqual(self.jobs.output(2), {"text": "Б", "offset": 4})
+
+    # Apply the half-hour timeout to the whole command group.
+    def test_timeout(self):
+        process = Mock(pid=100)
+        process.wait.side_effect = [subprocess.TimeoutExpired("make", 1800), 0]
+        with patch("backend.os.killpg") as terminate:
+            self.assertEqual(backend.wait_check(process, self.jobs.log), 124)
+            terminate.assert_called_once_with(process.pid, backend.signal.SIGTERM)
+        self.assertEqual(process.wait.call_args_list[0].kwargs["timeout"], 1800)
+
+    # Run a harmless substitute to test actual output redirection and exit status.
+    def test_log(self):
+        spawn = subprocess.Popen
+
+        # Substitute a local script for Make.
+        def substitute(command, **kwargs):
+            self.assertEqual(command, ["make", "show-plan"])
+            return spawn([sys.executable, "-c", "print('план')"], **kwargs)
+
+        with patch("backend.config_api.path_for", return_value=self.config), patch(
+            "backend.subprocess.Popen", side_effect=substitute
+        ), patch("backend.threading.Thread.start", lambda thread: thread.run()):
+            result = self.jobs.submit("/api/run", {"action": "show-plan"})
+        self.assertEqual(result["exit"], 0)
+        chunk = self.jobs.output(0)
+        self.assertIn("план", chunk["text"])
+        self.assertEqual(self.jobs.output(chunk["offset"])["text"], "")
+
+    # Preserve process tracking if the isolation probe fails after launch.
+    def test_probe_failure(self):
+        with patch("backend.running", side_effect=[None, OSError()]), patch(
+            "backend.subprocess.Popen"
+        ) as spawn, patch("backend.threading.Thread.start", lambda thread: thread.run()):
+            spawn.return_value.poll.return_value = None
+            spawn.return_value.wait.return_value = 2
+            job = self.jobs.submit("/api/run", dict(action="start", series="final-test"))
+            self.assertFalse(job["isolated"])
+            self.assertEqual(job["exit"], 2)
+            self.assertEqual(job["series"], "final-test")
+
+    # Confirm isolated shutdown over HTTP only with a simulated executor lock.
+    def test_http(self):
+        server = backend.ThreadingHTTPServer(("127.0.0.1", 0), backend.Handler)
+        self.addCleanup(server.server_close)
+        server.jobs = self.jobs
+        thread = threading.Thread(target=server.serve_forever)
+        thread.start()
+        self.addCleanup(server.shutdown)
+        conn = HTTPConnection("127.0.0.1", server.server_port, timeout=5)
+        self.addCleanup(conn.close)
+        conn.request("GET", "/api/status", headers={"Host": "foreign.example"})
+        self.assertEqual(conn.getresponse().status, 403)
+        headers = {"Content-Type": "application/json"}
+        body = json.dumps({"action": "start", "series": "final-test", "isolated": True})
+        conn.request("POST", "/api/run", body, {**headers, "Origin": "https://foreign.example"})
+        self.assertEqual(conn.getresponse().status, 403)
+        with patch("backend.subprocess.Popen") as spawn, patch("backend.running", side_effect=[None, "final-test"]):
+            spawn.return_value.poll.return_value = None
+            conn.request("POST", "/api/run", body, headers)
+            self.assertTrue(json.loads(conn.getresponse().read())["isolated"])
+            self.assertTrue(spawn.call_args.kwargs["start_new_session"])
+            self.assertIn("SERIES_DIR=results/main/final-test", spawn.call_args.args[0])
+        thread.join(timeout=3)
+        self.assertFalse(thread.is_alive())
