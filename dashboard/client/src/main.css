@@ -191,3 +191,15 @@ h1 {
     font-size: 24px;
   }
 }
+.console span:hover {
+  background: #223553;
+}
+.log-error {
+  color: #ff9999;
+}
+.log-warning {
+  color: #ffd487;
+}
+.log-info {
+  color: #8ccaff;
+}

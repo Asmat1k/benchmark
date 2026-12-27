@@ -23,8 +23,9 @@ const sections = {
   settings: { label: 'Настройки', icon: Settings2 },
   checks: { label: 'Проверки', icon: ClipboardCheck },
   experiment: { label: 'Эксперимент', icon: FlaskConical },
+  monitoring: { label: 'Мониторинг', icon: Activity },
   results: { label: 'Результаты', icon: ChartNoAxesCombined },
-  terminal: { label: 'Терминал', icon: SquareTerminal },
+  terminal: { label: 'Журналы', icon: SquareTerminal },
 } satisfies Record<Page, { label: string; icon: typeof Activity }>
 
 const menu = Object.entries(sections).map(([key, { label, icon: Icon }]) => ({

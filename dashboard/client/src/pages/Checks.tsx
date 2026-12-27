@@ -1,36 +1,57 @@
-import { Button, Card, Flex, Table, Tag, Tooltip, Typography } from 'antd'
+import { useState } from 'react'
+import { Alert, Button, Card, Flex, Table, Tabs, Tag, Tooltip, Typography } from 'antd'
 import { Play } from 'lucide-react'
+import { request } from '../shared/api'
 import { checks } from '../shared/checks'
+
+export type Readiness = {
+  checked_at: number
+  checks: { name: string; value: string; ok: boolean | null; advice: string }[]
+}
+
+const basicCount = 5
+const basic = checks.slice(0, basicCount)
+const tools = checks.slice(basicCount)
 
 // Run one diagnostic or the ordered group with the selected file.
 export default function Checks({
   config,
   busy,
   run,
+  onReadiness,
+  readiness,
 }: {
   config: string
   busy: boolean
   run: (action: string) => void
+  onReadiness?: (result: Readiness) => void
+  readiness?: Readiness
 }) {
-  return (
-    <Card
-      title="Проверки стенда"
-      extra={
-        <Tooltip title="Запустить первые пять проверок по порядку. При первой ошибке стенд остановится и покажет журнал.">
-          <Button type="primary" disabled={busy} onClick={() => run('all')}>
-            Запустить базовые
-          </Button>
-        </Tooltip>
-      }
-    >
-      <p>
-        Первые пять проверок займут примерно 5–16 мин. Время зависит от настроек и кэша Docker.
-        <br />
-        Файл настроек — {config}.
-      </p>
+  const [report, setReport] = useState(readiness)
+  const [loading, setLoading] = useState(false)
+  const [error, setError] = useState('')
+
+  // Request one snapshot only when the operator asks for it.
+  async function inspect() {
+    setLoading(true)
+    setError('')
+    try {
+      const result = await request('readiness')
+      setReport(result)
+      onReadiness?.(result)
+    } catch (reason) {
+      setError(String(reason))
+    } finally {
+      setLoading(false)
+    }
+  }
+
+  // Keep the command controls consistent across both tabs.
+  function commands(rows: typeof checks) {
+    return (
       <Table
         rowKey={(row) => row[0]}
-        dataSource={checks}
+        dataSource={rows}
         pagination={false}
         showHeader={false}
         columns={[
@@ -49,14 +70,95 @@ export default function Checks({
           {
             width: 64,
             render: (_, row) => (
-              <Tooltip title={row[2] + ' Вывод откроется в терминале.'}>
+              <Tooltip title={row[2] + ' Вывод откроется в журналах.'}>
                 <Button
-                  disabled={busy}
+                  disabled={busy || loading}
                   aria-label={row[1]}
                   icon={<Play size={16} />}
                   onClick={() => run(row[0])}
                 />
               </Tooltip>
+            ),
+          },
+        ]}
+      />
+    )
+  }
+
+  const tested = report?.checks.filter((item) => item.ok !== null) ?? []
+  const passed = tested.filter((item) => item.ok).length
+  return (
+    <Card title="Диагностика стенда">
+      <Tabs
+        items={[
+          {
+            key: 'environment',
+            label: 'Готовность к эксперименту',
+            children: (
+              <Flex vertical gap={16}>
+                <Flex wrap align="center" gap={12}>
+                  <Button type="primary" loading={loading} disabled={busy} onClick={inspect}>
+                    {report ? 'Проверить ещё раз' : 'Проверить окружение'}
+                  </Button>
+                  <Typography.Text type="secondary">
+                    Без запуска контейнеров и измерений. Проверка не заменяет допуск.
+                  </Typography.Text>
+                </Flex>
+                {error && <Alert showIcon type="error" title={error} />}
+                {report && !error && (
+                  <>
+                    <strong>
+                      Пройдено {passed} из {tested.length} выполненных проверок ·{' '}
+                      {new Date(report.checked_at * 1000).toLocaleString('ru')}
+                    </strong>
+                    <Table
+                      rowKey="name"
+                      dataSource={report.checks}
+                      pagination={false}
+                      showHeader={false}
+                      columns={[
+                        {
+                          render: (_, item) => (
+                            <>
+                              <Flex align="center" wrap gap={8}>
+                                <Tag color={item.ok === null ? 'default' : item.ok ? 'success' : 'error'}>
+                                  {item.ok === null ? 'Не проверено' : item.ok ? 'Норма' : 'Проблема'}
+                                </Tag>
+                                <strong>{item.name}</strong>
+                                <span>{item.value}</span>
+                              </Flex>
+                              {!item.ok && <div className="caption">{item.advice}</div>}
+                            </>
+                          ),
+                        },
+                      ]}
+                    />
+                  </>
+                )}
+                <Typography.Title level={5}>Базовые проверки</Typography.Title>
+                <div>
+                  Подготовка серии уже включает сборку, проверку сети и TLS, пробные измерения.
+                  Отдельный запуск нужен для диагностики и занимает около 5–16 мин.
+                  При первой ошибке проверки остановятся. Вывод доступен в журналах.
+                </div>
+                <Flex wrap align="center" gap={12}>
+                  <Button disabled={busy || loading} onClick={() => run('all')}>
+                    Запустить базовые
+                  </Button>
+                  <span>{config}</span>
+                </Flex>
+                {commands(basic)}
+              </Flex>
+            ),
+          },
+          {
+            key: 'tools',
+            label: 'Инструменты разработчика',
+            children: (
+              <>
+                <p>Файл настроек — {config}. Вывод откроется в журналах.</p>
+                {commands(tools)}
+              </>
             ),
           },
         ]}

@@ -21,6 +21,19 @@ class DashboardDataTest(unittest.TestCase):
         schedule = [dict(run_id=str(index), profile="p", mode="WS") for index in range(3)]
         (self.directory / "schedule.json").write_text(json.dumps(dict(runs=schedule)))
 
+    # Allow downloads of recognized logs only inside the selected series.
+    def test_log_download(self):
+        path = self.directory / "overnight.log"
+        path.write_text("test")
+        query = {"id": self.directory.name, "name": path.name}
+        self.assertEqual(data_api.get("/api/file", query), (b"test", "text/plain"))
+        with self.assertRaises(ValueError):
+            data_api.get("/api/file", {**query, "name": "../overnight.log"})
+        path.unlink()
+        path.symlink_to(self.directory / "schedule.json")
+        with self.assertRaises(ValueError):
+            data_api.get("/api/file", query)
+
     # Keep valid series accessible while another schedule is incomplete.
     def test_incomplete_archive(self):
         broken = self.directory.parent / "broken"
@@ -37,6 +50,42 @@ class DashboardDataTest(unittest.TestCase):
         self.assertEqual(state["failed"], 1)
         self.assertEqual(state["running"], 1)
         self.assertEqual(state["runs"][0]["status"], "planned")
+        self.assertIsNone(state["remaining_seconds"])
+
+    # Read schedule and controller metadata without inspecting measurement payloads.
+    def test_monitoring(self):
+        schedule = [dict(run_id=str(i), profile="p", mode="WS", block_id=f"b{i}", session_id="s0")
+                    for i in range(3)]
+        (self.directory / "schedule.json").write_text(json.dumps(dict(runs=schedule)))
+        (self.directory / "admission.json").write_text('{"limits":{"run_timeout_seconds":360}}')
+        runs = [
+            dict(run_id="0", status="complete", started_utc="2026-01-01T10:00:00Z",
+                 ended_utc="2026-01-01T10:02:00+00:00"),
+            dict(run_id="1", status="interrupted", started_utc="2026-01-01T10:05:00Z",
+                 ended_utc="2026-01-02T10:05:00Z", reason="interrupted"),
+        ]
+        (self.directory / "outcomes.json").write_text(json.dumps(dict(runs=runs)))
+        state = data_api.get("/api/progress", {})
+        self.assertEqual(state["runs"][2]["block"], "b2")
+        self.assertEqual(state["runs"][2]["session"], "s0")
+        self.assertEqual(state["run_timeout_seconds"], 360)
+        self.assertEqual(state["remaining_seconds"], 120)
+        self.assertNotIn("remaining_seconds", data_api.get("/api/history", {})[0])
+
+    # Discount the active run once and avoid reporting completion while it overruns.
+    def test_active_estimate(self):
+        runs = [
+            dict(status="complete", started_utc="2026-01-01T10:00:00Z",
+                 ended_utc="2026-01-01T10:02:00Z", reason=None),
+            dict(status="running", started_utc="2026-01-01T10:03:00Z"),
+        ]
+        now = data_api.timestamp("2026-01-01T10:03:30Z")
+        self.assertEqual(data_api.remaining_seconds(runs, now), 90)
+        self.assertEqual(data_api.remaining_seconds(runs[:1], now), 0)
+        late = data_api.timestamp("2026-01-01T10:06:00Z")
+        self.assertIsNone(data_api.remaining_seconds(runs, late))
+        runs.append(dict(status="planned"))
+        self.assertEqual(data_api.remaining_seconds(runs, late), 120)
 
     # Preserve missing estimates and allow original report downloads.
     def test_summary(self):

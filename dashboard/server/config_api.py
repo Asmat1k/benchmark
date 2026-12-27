@@ -38,9 +38,24 @@ def plan_for(source):
     except (yaml.YAMLError, TypeError, RecursionError, OverflowError) as error:
         raise ValueError(f"Ошибка YAML. {error}") from error
     plan = compiled["plan"]
+    design = compiled["policy"]["design"]
+    limits = compiled["policy"]["limits"]
+    deadline = compiled["thresholds"]["deadline_ms"]
+    warnings = []
+    for profile in compiled["profiles"]["profiles"]:
+        rtt = profile["egress_delay_ms"] * 2
+        if rtt >= deadline:
+            warnings.append(
+                f"Профиль {profile['id']}. Добавленный RTT {rtt} мс при дедлайне {deadline} мс. "
+                "Даже без потерь ответ может опоздать."
+            )
+    active_ms = (plan["warmup_slots"] + plan["measurement_slots"]) * plan["interval_ms"]
+    if active_ms * design["runs"] >= limits["series_budget_seconds"] * 1000:
+        warnings.append("На прогрев и измерения уйдёт весь бюджет или больше. Часть прогонов может не начаться.")
     return {
-        **compiled["policy"]["design"],
-        **compiled["policy"]["limits"],
+        "warnings": warnings,
+        **design,
+        **limits,
         "frequency_hz": compiled["thresholds"]["frequency_hz"],
         "warmup_seconds": plan["warmup_slots"] * plan["interval_ms"] / 1000,
         "measurement_seconds": plan["measurement_slots"] * plan["interval_ms"] / 1000,

@@ -1,0 +1,50 @@
+.block-dot,
+.block-cell {
+  --state-color: var(--muted);
+  border-radius: 6px;
+  background: var(--state-color);
+}
+.block-dot.complete,
+.block-cell.complete {
+  --state-color: #16835d;
+}
+.block-dot.running,
+.block-cell.running {
+  --state-color: #285bea;
+}
+.block-dot.partial,
+.block-cell.partial {
+  --state-color: #9c610a;
+}
+.block-dot.failed,
+.block-cell.failed {
+  --state-color: #c53742;
+}
+.block-dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+}
+.block-cell {
+  min-width: 34px;
+  height: 34px;
+  cursor: pointer;
+  border: 1px solid var(--state-color);
+  color: white;
+  font: inherit;
+  font-weight: 600;
+}
+.block-cell.planned {
+  background: var(--bg);
+  color: var(--ink);
+  border-style: dashed;
+}
+.block-cell:hover,
+.block-cell[aria-pressed='true'] {
+  outline: 2px solid var(--ink);
+  outline-offset: 1px;
+}
+.block-runs {
+  padding-top: 16px;
+  border-top: 1px solid var(--line);
+}

@@ -5,6 +5,7 @@ import { Job, Plan, request } from '../shared/api'
 import Navigation from '../layout/Navigation'
 import ActivityStatus from '../layout/ActivityStatus'
 import Checks from '../pages/Checks'
+import Monitoring from '../pages/Monitoring'
 import Terminal from '../pages/Terminal'
 import Experiment from '../pages/Experiment'
 import Overview from '../pages/Overview'
@@ -36,6 +37,12 @@ export default function Dashboard({ dark, toggle }: { dark: boolean; toggle: () 
   const [revision, reload] = useState(0)
   const [plan, setPlan] = useState<Plan>()
   const [selected, select] = useState<string>()
+  const [log, setLog] = useState<{ series: string; run?: string }>()
+  // Open the selected run directly from its status.
+  function openLog(series: string, run?: string) {
+    setLog({ series, run })
+    show('terminal')
+  }
   const [isolated, isolate] = useState(true)
   const [closed, close] = useState<'exit' | 'start'>()
   const [sending, send] = useState(false)
@@ -68,7 +75,8 @@ export default function Dashboard({ dark, toggle }: { dark: boolean; toggle: () 
       }
       if (action === 'start' && isolated) message.warning('Изоляция не подтверждена. Проверьте журнал серии.')
       setStatus((old) => old && { ...old, job: result, busy: true })
-      show('terminal')
+      setLog(undefined)
+      show(action === 'start' && !isolated ? 'monitoring' : 'terminal')
     } catch (reason) {
       message.error(String(reason))
     } finally {
@@ -110,7 +118,13 @@ export default function Dashboard({ dark, toggle }: { dark: boolean; toggle: () 
       <Result
         status="success"
         title="Контроллер запущен"
-        subTitle="Панель завершает работу. Закройте вкладку, чтобы освободить ресурсы. Для проверки хода серии и ошибок допуска снова запустите ./dashboard/start.sh."
+        subTitle={
+          <>
+            Серия {prepared?.id}. Подтверждён только запуск контроллера. Допуск ещё может завершиться ошибкой.
+            <p>Журнал — results/main/{prepared?.id}/overnight.log</p>
+            Закройте вкладку. Для возврата запустите ./dashboard/start.sh.
+          </>
+        }
       />
     )
   const current = running === detail?.id ? detail : undefined
@@ -119,6 +133,7 @@ export default function Dashboard({ dark, toggle }: { dark: boolean; toggle: () 
     <Navigation
       page={page}
       show={(next) => {
+        setLog(undefined)
         select(undefined)
         show(next)
       }}
@@ -138,7 +153,12 @@ export default function Dashboard({ dark, toggle }: { dark: boolean; toggle: () 
           description="Проверьте, запущена ли панель. Повторное подключение выполняется автоматически."
         />
       )}
-      <ActivityStatus job={job} current={current} page={page} show={show} />
+      {(page !== 'monitoring' || !current) && (
+        <ActivityStatus job={job} current={current} page={page} show={(next) => {
+          setLog(undefined)
+          show(next)
+        }} />
+      )}
       <Suspense fallback={<Spin />}>
         {page === 'overview' && (
           <Overview
@@ -179,8 +199,9 @@ export default function Dashboard({ dark, toggle }: { dark: boolean; toggle: () 
         )}
         {page === 'results' && !busy && <Results history={history} id={selected} />}
         {page === 'results' && busy && <Alert title="Аналитика доступна после освобождения стенда." />}
+        {page === 'monitoring' && (current || job?.action !== 'start' || job.exit !== null) && <Monitoring key={current?.id} current={current} openLog={openLog} />}
         {page === 'terminal' && (
-          <Terminal key={job?.started} job={job ?? null} history={history} active={running ?? null} />
+          <Terminal key={job?.started} busy={busy} initial={log} job={job ?? null} history={history} active={running ?? null} />
         )}
       </Suspense>
     </Navigation>

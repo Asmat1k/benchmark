@@ -1,3 +1,4 @@
+import { profileLabel } from '../shared/presentation'
 import type { Page } from '../shared/pages'
 import { useState } from 'react'
 import { Alert, Button, Card, Flex, Progress, Tag, Tooltip } from 'antd'
@@ -27,7 +28,7 @@ export default function ActivityStatus({
     (job?.action === 'prepare'
       ? 'Подготовка серии'
       : job?.action === 'start'
-        ? 'Эксперимент'
+        ? job.exit === null ? 'Ожидание запуска контроллера' : 'Эксперимент'
         : 'Базовые проверки')
   return (
     <>
@@ -36,14 +37,17 @@ export default function ActivityStatus({
         <Card
           title={current.id}
           extra={
-            <Tooltip title="Посмотреть вывод и ошибки текущей серии.">
+            <Flex wrap gap={8}>
+              <Button onClick={() => show('monitoring')}>Мониторинг</Button>
+              <Tooltip title="Посмотреть вывод и ошибки текущей серии.">
               <Button onClick={() => show('terminal')}>Журнал</Button>
             </Tooltip>
+            </Flex>
           }
         >
           {current.finished} из {current.total} ·{' '}
           {activeRun
-            ? [activeRun.mode, activeRun.profile, activeRun.run_id].join(' · ')
+            ? [activeRun.mode, profileLabel(activeRun.profile), activeRun.run_id].join(' · ')
             : 'Контроллер работает'}
           <Progress percent={Math.floor((100 * current.finished) / current.total)} />
           <Flex wrap gap={12}>
@@ -69,7 +73,7 @@ export default function ActivityStatus({
                           ? 'Отклонён'
                           : 'Ошибка'}
                 </Tag>
-                {run.run_id} · {run.mode} · {run.profile}
+                {run.run_id} · {run.mode} · {profileLabel(run.profile)}
               </Flex>
             ))}
           </Flex>

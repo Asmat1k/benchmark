@@ -3,6 +3,7 @@ import json
 import mimetypes
 import re
 from collections import Counter
+from datetime import datetime, timezone
 from pathlib import Path
 
 import config_api
@@ -39,6 +40,36 @@ def history():
     )
 
 
+# Forecast remaining collection time without counting pauses between runs.
+def remaining_seconds(rows, now):
+    durations = []
+    pending = 0
+    active_seconds = 0
+    for row in rows:
+        if row["status"] in ("running", "planned"):
+            pending += 1
+            if row["status"] == "running" and row["started_utc"]:
+                active_seconds = max(0, (now - timestamp(row["started_utc"])).total_seconds())
+        elif (row["status"] != "interrupted" and row["reason"] != "recovered published run"
+              and row["started_utc"] and row["ended_utc"]):
+            elapsed = (timestamp(row["ended_utc"]) - timestamp(row["started_utc"])).total_seconds()
+            if elapsed > 0:
+                durations.append(elapsed)
+    if not pending:
+        return 0
+    if not durations:
+        return None
+    average = sum(durations) / len(durations)
+    if pending == 1 and active_seconds >= average:
+        return None
+    return round(average * pending - min(active_seconds, average))
+
+
+# Accept UTC timestamps with either an explicit offset or a Z suffix on Python 3.10.
+def timestamp(value):
+    return datetime.fromisoformat(value.replace("Z", "+00:00"))
+
+
 # Join outcomes to the immutable schedule without scanning raw observations.
 def progress(directory, detail=True):
     state = read(directory, "outcomes.json")
@@ -58,11 +89,16 @@ def progress(directory, detail=True):
             result = outcomes.get(run["run_id"], {})
             rows.append(dict(
                 run_id=run["run_id"], mode=run["mode"], profile=run["profile"],
-                session=run.get("session_id"), status=result.get("status", "planned"),
+                block=run.get("block_id", run["run_id"]), session=run.get("session_id"),
+                status=result.get("status", "planned"),
                 started_utc=result.get("started_utc"), ended_utc=result.get("ended_utc"),
                 reason=result.get("reason"),
             ))
-        summary["runs"] = rows
+        now = datetime.now(timezone.utc)
+        limits = read(directory, "admission.json").get("limits", {})
+        summary.update(runs=rows, updated_utc=now.isoformat(),
+                       run_timeout_seconds=limits.get("run_timeout_seconds"),
+                       remaining_seconds=remaining_seconds(rows, now))
     return summary
 
 
@@ -150,6 +186,8 @@ def get(path, query):
         return results(directory)
     if path == "/api/file":
         name = query.get("name", "")
+        if LOG.fullmatch(name):
+            return child(directory, name).read_bytes(), "text/plain"
         if name == "benchmark.yaml":
             return child(directory, "config/benchmark.yaml").read_bytes(), "text/plain"
         if EXPORT.fullmatch(name):

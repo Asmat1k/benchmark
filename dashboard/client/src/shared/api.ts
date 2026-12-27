@@ -2,10 +2,16 @@ export type Job = { series?: string; action: string; started: number; exit: numb
 export type Status = {
   busy: boolean
   running: string | null
-  prepared: { id: string; budget: number } | null
+  prepared: { id: string; budget: number
+    created_utc?: string
+    series_end_utc?: string
+    latest_start_utc?: string
+    blocked?: string
+  } | null
   job: Job | null
 }
 export type Plan = {
+  warnings: string[]
   runs: number
   sessions: number
   profiles: string[]
@@ -25,7 +31,22 @@ export type Series = {
   started_utc?: string
   deadline_utc?: string
 }
-export type Detail = Series & { runs: { run_id: string; status: string; mode: string; profile: string }[] }
+export type Detail = Series & {
+  updated_utc: string
+  run_timeout_seconds: number | null
+  remaining_seconds: number | null
+  runs: {
+    run_id: string
+    status: string
+    mode: string
+    profile: string
+    block: string
+    session: string | null
+    started_utc: string | null
+    ended_utc: string | null
+    reason: string | null
+  }[]
+}
 // Decode the server's JSON envelope and preserve validation messages.
 export async function request(path: string, body?: object) {
   const response = await fetch(

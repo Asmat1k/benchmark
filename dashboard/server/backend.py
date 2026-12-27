@@ -1,8 +1,10 @@
 import codecs
+import fcntl
 import json
 import mimetypes
 import os
 import re
+import struct
 import subprocess
 import sys
 import tempfile
@@ -32,6 +34,16 @@ def running():
     paths = list(MAIN.glob("*/execution.flock"))
     if not paths:
         return None
+    if sys.platform == "darwin":
+        # Darwin struct flock uses two offsets, a PID, lock type and origin.
+        layout = struct.Struct("qqihh")
+        probe = layout.pack(0, 0, 0, fcntl.F_RDLCK, os.SEEK_SET)
+        for path in paths:
+            with path.open("rb") as stream:
+                _, _, _, lock_type, _ = layout.unpack(fcntl.fcntl(stream, fcntl.F_GETLK, probe))
+                if lock_type == fcntl.F_WRLCK:
+                    return path.parent.name
+        return None
     held = set()
     for line in Path("/proc/locks").read_text().splitlines():
         fields = line.split()
@@ -51,6 +63,8 @@ if __name__ == "__main__" and sys.argv[1:] == ["--running"]:
 
 import config_api
 import data_api
+import launch
+import readiness
 
 
 # Resolve the exact prepared snapshot used by the experiment script.
@@ -65,7 +79,8 @@ def prepared():
     if directory.resolve() != directory or not admission.is_file():
         return None
     document = json.loads(admission.read_text())
-    return dict(id=directory.name, budget=document["limits"]["series_budget_seconds"])
+    return dict(id=directory.name, budget=document["limits"]["series_budget_seconds"],
+                **launch.info(directory, document, ROOT))
 
 
 # Bind the command to the reviewed series even if another preparation changes latest.
@@ -73,12 +88,16 @@ def experiment(series, env):
     current = prepared()
     if not current or current["id"] != series:
         raise ValueError("Подготовленная серия изменилась. Обновите страницу.")
+    if current.get("blocked"):
+        raise ValueError(current["blocked"])
     directory = MAIN / series
     outcomes = directory / "outcomes.json"
     if outcomes.exists():
         saved = json.loads(outcomes.read_text())
+        if reason := launch.check_resume(saved, json.loads((directory / "admission.json").read_text())):
+            raise ValueError(reason)
         if "deadline_utc" in saved:
-            remaining = datetime.fromisoformat(saved["deadline_utc"]).timestamp() - time.time()
+            remaining = datetime.fromisoformat(saved["deadline_utc"].replace("Z", "+00:00")).timestamp() - time.time()
             if remaining <= 0:
                 raise ValueError("Срок серии истёк.")
         if all(row["status"] not in ("planned", "running") for row in saved["runs"]):
@@ -233,12 +252,27 @@ class Handler(BaseHTTPRequestHandler):
 
     # Route read-only requests and constrain static paths to the built frontend.
     def read(self, path, query):
+        if path == "/api/readiness":
+            with self.server.jobs.lock:
+                if self.server.jobs.status()["busy"]:
+                    raise ValueError("Диагностика недоступна во время работы стенда.")
+                return readiness.inspect_environment()
+        if path == "/api/launch":
+            if self.server.jobs.status()["busy"]:
+                raise ValueError("Сравнение доступно после освобождения стенда.")
+            return launch.compare(MAIN, prepared(), query)
         if path == "/api/status":
             return self.server.jobs.status()
         if path == "/api/log" and "id" not in query:
             return self.server.jobs.output(int(query.get("offset", "0")))
         if path in ("/api/results", "/api/file") and self.server.jobs.status()["busy"]:
             raise ValueError("Аналитика приостановлена до завершения работы стенда.")
+        if path == "/api/file" and query.get("name") == "command.log" and "id" not in query:
+            jobs = self.server.jobs
+            with jobs.lock:
+                if jobs.status()["busy"]:
+                    raise ValueError("Дождитесь окончания команды.")
+                return os.pread(jobs.log.fileno(), os.fstat(jobs.log.fileno()).st_size, 0), "text/plain"
         if path.startswith("/api/"):
             return data_api.get(path, query)
         asset = (DIST / (path.lstrip("/") or "index.html")).resolve()

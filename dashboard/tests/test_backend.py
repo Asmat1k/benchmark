@@ -73,10 +73,29 @@ class DashboardTests(unittest.TestCase):
         handler = object.__new__(backend.Handler)
         handler.server = Mock(jobs=self.jobs)
         with patch("backend.running", return_value="final-test"), patch("backend.data_api.get") as read:
-            for path in ("/api/results", "/api/file"):
+            for path in ("/api/results", "/api/file", "/api/launch"):
                 with self.assertRaises(ValueError):
                     handler.read(path, {})
             read.assert_not_called()
+
+    # Prevent diagnostics from racing a launch or running during measurements.
+    def test_readiness(self):
+        handler = object.__new__(backend.Handler)
+        handler.server = Mock(jobs=self.jobs)
+        with patch("backend.readiness.inspect_environment", return_value={"checks": []}) as inspect:
+            with patch("backend.running", return_value="final-test"), self.assertRaises(ValueError):
+                handler.read("/api/readiness", {})
+            inspect.assert_not_called()
+            self.assertEqual(handler.read("/api/readiness", {}), {"checks": []})
+            inspect.assert_called_once()
+
+    # Export the whole command without moving the writer's cursor.
+    def test_command_download(self):
+        handler = object.__new__(backend.Handler)
+        handler.server = Mock(jobs=self.jobs)
+        self.jobs.log.write(b"output")
+        self.assertEqual(handler.read("/api/file", {"name": "command.log"}), (b"output", "text/plain"))
+        self.assertEqual(self.jobs.log.tell(), 6)
 
     # Match Linux locks by both device and inode.
     def test_linux_lock(self):

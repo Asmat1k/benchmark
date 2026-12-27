@@ -3,6 +3,7 @@ import { useEffect, useState } from 'react'
 import { RotateCcw, Save } from 'lucide-react'
 import { Alert, Button, Card, ConfigProvider, Flex, Input, Modal, Select, Tooltip, Typography } from 'antd'
 import ConfigForm from './ConfigForm'
+import PlanWarnings from './PlanWarnings'
 import { type FileState, request, templatePath, values } from './configApi'
 
 type Props = {
@@ -27,6 +28,16 @@ export default function Config({ onDirty, config, onConfig, busy }: Props) {
   const [changes, setChanges] = useState<string[]>()
   const dirty = file && source !== file.source
   useEffect(() => onDirty(!!dirty), [dirty, onDirty])
+  useEffect(() => {
+    if (!dirty) return
+    // Protect a draft on reload or tab close as well as in-app navigation.
+    function guard(event: BeforeUnloadEvent) {
+      event.preventDefault()
+      event.returnValue = true
+    }
+    window.addEventListener('beforeunload', guard)
+    return () => window.removeEventListener('beforeunload', guard)
+  }, [dirty])
   const destination = 'configs/' + name + '.yaml'
   const locked = busy || pending
   // Load a file as an editable draft with the original retained for conflict detection.
@@ -195,6 +206,7 @@ export default function Config({ onDirty, config, onConfig, busy }: Props) {
           </Tooltip>
         </Flex>
       </Card>
+      {plan && !changes && <PlanWarnings plan={plan} original={file.plan} />}
       {problem && !changes && (
         <Alert showIcon type="error" title="Проверьте параметры" description={problem} />
       )}
@@ -269,6 +281,7 @@ export default function Config({ onDirty, config, onConfig, busy }: Props) {
         onOk={() => check('save')}
         onCancel={() => !pending && setChanges(undefined)}
       >
+        {plan && <PlanWarnings plan={plan} original={file.plan} />}
         <Typography.Paragraph>
           <pre style={{ maxHeight: '50vh', overflow: 'auto' }}>
             {changes?.join('\n') || 'Значения параметров совпадают с исходными.'}
