@@ -1,6 +1,6 @@
 .results-view {
   display: grid;
-  gap: 18px;
+  gap: 20px;
   grid-template-columns: minmax(0, 1fr);
 }
 .result-chart {
@@ -12,6 +12,7 @@
   margin-top: 20px;
 }
 .results-view pre {
+  margin: 20px 0 0;
   padding: 16px;
   max-height: 500px;
   overflow: auto;

@@ -129,19 +129,17 @@ h1 {
 }
 @media (max-width: 991px) {
   .ant-layout-header {
-    padding-left: 58px !important;
+    padding-left: 12px !important;
   }
   .ant-layout-sider {
     position: fixed !important;
     inset: 0 auto 0 0;
-    overflow: visible;
+    overflow-y: auto;
   }
   .ant-layout-sider-collapsed .ant-layout-sider-children {
     visibility: hidden;
   }
-  .ant-layout-sider-zero-width-trigger {
-    top: 10px !important;
-  }
+
   .ant-layout-content {
     margin-top: 24px;
   }
@@ -162,7 +160,7 @@ h1 {
     display: none;
   }
   .ant-layout-header > .ant-flex {
-    justify-content: flex-end;
+    justify-content: space-between;
   }
   h1 {
     font-size: 24px;

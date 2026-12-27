@@ -45,15 +45,15 @@ type Analysis = { runs: Run[]; pairs: Pair[]; files: string[]; exit_code: number
 const metrics = {
   Q_ms: [
     'p95 RTT, мс',
-    'У 95% учтённых ответов время от фактической отправки до первого корректного ответа не превышает Q.',
+    'Q — задержка, в которую укладываются 95% учтённых ответов. Время считают от фактической отправки до первого верного ответа.',
   ],
   S_pct: [
     'В срок, %',
-    'Доля ответов, полученных в пределах дедлайна от планового времени отправки. В знаменателе все запланированные отправки.',
+    'S — доля плановых отправок с ответом в срок. Срок отсчитывают от времени отправки по плану.',
   ],
   U_pct: [
     'Без ответа, %',
-    'Доля плановых отправок без ответа к концу окна наблюдения, включая пропущенные отправки. Это не оценка потерь пакетов.',
+    'U — доля плановых отправок без ответа к концу наблюдения. Сюда входят и пропущенные отправки.',
   ],
 }
 type Metric = keyof typeof metrics
@@ -172,14 +172,13 @@ function Metrics({ runs }: { runs: Run[] }) {
             style={{ width: 160 }}
             options={Object.entries(metrics).map(([value, [label]]) => ({ value, label }))}
           />
-          <Tooltip title={metrics[metric][1]}>
+          <Tooltip trigger={['hover', 'focus', 'click']} title={metrics[metric][1]}>
             <Button type="text" aria-label="Описание метрики" icon={<CircleHelp size={17} />} />
           </Tooltip>
         </Flex>
         <Chart runs={rows} metric={metric} />
         <Typography.Text type="secondary">
-          По горизонтали — номер прогона каждого транспорта в выбранном профиле. Пропуски означают недоступные
-          значения. WT-D показан для описания.
+          По горизонтали — номер прогона для каждого транспорта. Разрыв линии означает, что данных нет. WT-D в парное сравнение не входит.
         </Typography.Text>
       </Card>
       <Card title={`Прогоны · ${rows.length}`}>
@@ -191,9 +190,33 @@ function Metrics({ runs }: { runs: Run[] }) {
           columns={[
             { title: 'Прогон', dataIndex: 'run_id' },
             { title: 'Режим', dataIndex: 'mode', render: (mode) => <Tag color={colors[mode]}>{mode}</Tag> },
-            { title: 'Q, мс', dataIndex: 'Q_ms', render: number },
-            { title: 'S, %', dataIndex: 'S_pct', render: number },
-            { title: 'U, %', dataIndex: 'U_pct', render: number },
+            {
+              title: (
+                <Tooltip title={metrics['Q_ms'][1]}>
+                  <span>Q, мс</span>
+                </Tooltip>
+              ),
+              dataIndex: 'Q_ms',
+              render: number,
+            },
+            {
+              title: (
+                <Tooltip title={metrics['S_pct'][1]}>
+                  <span>S, %</span>
+                </Tooltip>
+              ),
+              dataIndex: 'S_pct',
+              render: number,
+            },
+            {
+              title: (
+                <Tooltip title={metrics['U_pct'][1]}>
+                  <span>U, %</span>
+                </Tooltip>
+              ),
+              dataIndex: 'U_pct',
+              render: number,
+            },
             {
               title: 'Статус',
               dataIndex: 'status',
@@ -220,14 +243,13 @@ function Pairs({ pairs }: { pairs: Pair[] }) {
         type="info"
         showIcon
         title="Парный анализ недоступен"
-        description="Для него нужны полные пары по всем запланированным блокам и доступные значения Q, S и U."
+        description="В каждом блоке нужны результаты WS и WT-S со всеми тремя метриками."
       />
     )
   return (
     <Card title="Разница WT-S − WS">
       <Typography.Paragraph>
-        Отрицательная медиана ΔQ означает меньшую задержку WT-S. Положительное среднее ΔS означает больше
-        ответов в срок. Интервал ΔS рассчитан методом bootstrap по целым парным блокам.
+        Если ΔQ ниже нуля, у WT-S меньше задержка. Если ΔS выше нуля, у WT-S больше ответов в срок.
       </Typography.Paragraph>
       <Table<Pair>
         rowKey="profile"
@@ -237,11 +259,37 @@ function Pairs({ pairs }: { pairs: Pair[] }) {
         columns={[
           { title: 'Профиль', dataIndex: 'profile' },
           { title: 'Пар', dataIndex: 'n' },
-          { title: 'ΔQ, мс', dataIndex: 'theta_ms', render: number },
-          { title: 'ДИ 95%', render: (_, pair) => pair.CI95?.bounds?.map(number).join(' … ') ?? '—' },
-          { title: 'ΔS, п. п.', render: (_, pair) => number(pair.fullness?.estimate) },
           {
-            title: 'ДИ bootstrap',
+            title: (
+              <Tooltip title="Медиана разницы p95 RTT в парах WT-S и WS.">
+                <span>ΔQ, мс</span>
+              </Tooltip>
+            ),
+            dataIndex: 'theta_ms',
+            render: number,
+          },
+          {
+            title: (
+              <Tooltip title="95%-й доверительный интервал для медианы разницы задержек.">
+                <span>ДИ 95%</span>
+              </Tooltip>
+            ),
+            render: (_, pair) => pair.CI95?.bounds?.map(number).join(' … ') ?? '—',
+          },
+          {
+            title: (
+              <Tooltip title="Средняя разница долей ответов в срок, в процентных пунктах.">
+                <span>ΔS, п. п.</span>
+              </Tooltip>
+            ),
+            render: (_, pair) => number(pair.fullness?.estimate),
+          },
+          {
+            title: (
+              <Tooltip title="Доверительный интервал для ΔS. Его рассчитывают по повторным выборкам целых парных блоков.">
+                <span>ДИ bootstrap</span>
+              </Tooltip>
+            ),
             render: (_, { fullness }) =>
               fullness && (
                 <>
@@ -293,9 +341,11 @@ function Files({ id, files }: { id: string; files: string[] }) {
       <Card title="Скачать файлы">
         <div className="result-files">
           {files.map((item) => (
-            <Typography.Link key={item} download={item.split('/').pop()} href={fileUrl(id, item)}>
-              <Download size={15} /> {item}
-            </Typography.Link>
+            <Tooltip key={item} title={'Скачать файл серии · ' + item}>
+              <Typography.Link download={item.split('/').pop()} href={fileUrl(id, item)}>
+                <Download size={15} /> {item}
+              </Typography.Link>
+            </Tooltip>
           ))}
         </div>
       </Card>
@@ -326,11 +376,7 @@ function Detail({ id }: { id: string }) {
   return (
     <>
       {data.exit_code != null && data.exit_code !== 0 && (
-        <Alert
-          type="warning"
-          showIcon
-          title="Анализ завершился с ошибкой. Файлы могут относиться к предыдущему анализу."
-        />
+        <Alert type="warning" showIcon title="Ошибка анализа. Файлы могут содержать прежние результаты." />
       )}
       <Tabs
         activeKey={section}
@@ -368,14 +414,7 @@ export default function Results({ id, busy }: { id?: string; busy?: boolean }) {
       })
     return () => controller.abort()
   }, [busy])
-  if (busy)
-    return (
-      <Alert
-        showIcon
-        type="info"
-        title="Аналитика приостановлена для снижения нагрузки на стенд. Результаты откроются после завершения работы."
-      />
-    )
+  if (busy) return <Alert showIcon type="info" title="Результаты откроются, когда стенд освободится." />
   if (error) return <Alert type="error" title="Не удалось открыть историю серий." />
   if (!history) return <Spin />
   if (!history.length) return <Empty description="Сохранённых серий пока нет." />
@@ -394,9 +433,15 @@ export default function Results({ id, busy }: { id?: string; busy?: boolean }) {
           Успешно по данным контроллера {current.complete} из {current.total}
         </Typography.Text>
         {current.report && (
-          <Button download="report.md" href={fileUrl(current.id, 'report.md')} icon={<Download size={16} />}>
-            Отчёт
-          </Button>
+          <Tooltip title="Скачать отчёт о серии в формате Markdown">
+            <Button
+              download="report.md"
+              href={fileUrl(current.id, 'report.md')}
+              icon={<Download size={16} />}
+            >
+              Отчёт
+            </Button>
+          </Tooltip>
         )}
       </Flex>
       <Detail id={current.id} key={current.id} />

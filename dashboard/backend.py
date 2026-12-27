@@ -125,6 +125,7 @@ class Jobs:
     def __init__(self):
         self.lock = threading.Lock()
         self.job = None
+        self.closing = False
         self.log = tempfile.TemporaryFile(buffering=0)
 
     # Report active measurements even after restarting the dashboard.
@@ -145,6 +146,13 @@ class Jobs:
     # Serialize edits and launches to prevent a config change during preparation.
     def submit(self, path, body):
         with self.lock:
+            if self.closing:
+                raise ValueError("Панель завершает работу.")
+            if path == "/api/exit":
+                if self.job and self.job["exit"] is None and self.job["action"] != "start":
+                    raise ValueError("Дождитесь окончания проверки или подготовки.")
+                self.closing = True
+                return dict(closing=True)
             if self.status()["busy"]:
                 raise ValueError("Стенд занят. Дождитесь окончания текущей задачи.")
             if path == "/api/config":
@@ -239,8 +247,11 @@ class Handler(BaseHTTPRequestHandler):
                 if not isinstance(body, dict):
                     raise ValueError("Ожидается объект JSON.")
                 result = self.server.jobs.submit(url.path, body)
-                if url.path == "/api/run" and result["isolated"]:
-                    threading.Thread(target=self.server.shutdown).start()
+                if url.path == "/api/exit" or (url.path == "/api/run" and result["isolated"]):
+                    try:
+                        return self.respond(result)
+                    finally:
+                        threading.Thread(target=self.server.shutdown).start()
             else:
                 result = self.read(url.path, dict(parse_qsl(url.query)))
             self.respond(result)

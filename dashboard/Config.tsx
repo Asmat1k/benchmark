@@ -16,8 +16,11 @@ import {
   Select,
   Table,
   Tabs,
+  Tooltip,
   Typography,
 } from 'antd'
+
+import { fields } from './fields'
 
 type Props = {
   onDirty: (value: boolean) => void
@@ -37,42 +40,15 @@ type FileState = { source: string; files: string[]; template: string; plan: Plan
 type FieldPath = (string | number)[]
 const templatePath = 'configs/benchmark.yaml'
 const sections: Record<string, [string, string]> = {
-  experiment: [
-    'Серия',
-    'В блоке каждый режим выполняется один раз. Сессии делят блоки между собой, поэтому их число ограничено числом блоков на профиль. WT-D анализируется отдельно.',
-  ],
-  traffic: [
-    'Трафик',
-    'Интервал 50 мс даёт 20 кадров в секунду. Длительность фазы равна числу слотов, умноженному на интервал. Очередь должна вмещать хотя бы один кадр.',
-  ],
-  network: [
-    'Сеть',
-    'Задержка и потери задаются для каждого направления. Идентификатор содержит суммарную задержку и процент потерь в одну сторону. Джиттер ограничен минимальной задержкой. Корреляция требует ненулевого джиттера.',
-  ],
-  execution: [
-    'Время',
-    'Бюджет серии включает паузы и должен превышать сумму таймаута запуска и двух таймаутов очистки. Для запуска через панель выберите до 1 800 с. При большом плане часть запусков может остаться невыполненной.',
-  ],
-  thresholds: [
-    'Критерии',
-    'Дедлайн и горизонт отсчитываются от запланированной отправки, RTT — от фактической. Дедлайн должен укладываться в горизонт. Пропущенные отправки учитываются при расчёте долей.',
-  ],
-  monitoring: [
-    'Мониторинг',
-    'В исследовательской серии превышения порогов нагрузки фиксируются в отчёте. Шаг таймера определяет разрешение часов, p99 характеризует редкие долгие вызовы.',
-  ],
-  calibration: [
-    'Калибровка',
-    'Число проб должно делиться на размер окна и покрывать все чередующиеся группы. Проверьте границы измеренной скорости при изменении скорости канала.',
-  ],
-  generator: [
-    'Генератор',
-    'Резервная частота должна отличаться от основной и делить 1 000 без остатка. Лимит пакетов за окно должен позволять работу на резервной частоте.',
-  ],
-  analysis: [
-    'Анализ',
-    'Укажите уникальные числа блоков через запятую. Увеличение числа повторных выборок делает оценки бутстрепа стабильнее и увеличивает время анализа.',
-  ],
+  experiment: ['Серия', 'В каждом блоке стенд запускает все выбранные транспорты.'],
+  traffic: ['Трафик', 'При интервале 50 мс на 20 кадров уходит секунда.'],
+  network: ['Сеть', 'Задержка и потери действуют в каждом направлении.'],
+  execution: ['Время', 'В бюджет входят паузы. Лимит панели — 1800 секунд.'],
+  thresholds: ['Критерии', 'Сроки считают от плановой отправки, RTT — от фактической.'],
+  monitoring: ['Мониторинг', 'Стенд отмечает превышения порогов в отчёте.'],
+  calibration: ['Калибровка', 'Проба должна охватывать полные окна всех групп.'],
+  generator: ['Генератор', 'Резервная частота должна отличаться от основной.'],
+  analysis: ['Анализ', 'Число блоков и повторы бутстрепа влияют на время анализа.'],
 }
 
 // Fetch or validate the exact text that the experiment will receive.
@@ -126,17 +102,6 @@ export default function Config({ onDirty, config, onConfig, busy }: Props) {
   useEffect(() => onDirty(!!dirty), [dirty, onDirty])
   const destination = 'configs/' + name + '.yaml'
   const locked = busy || pending
-  const hints = useMemo(
-    () =>
-      Object.fromEntries(
-        Array.from((file?.template || '').matchAll(/# ([^\n]+)\n\s*([a-z0-9_]+):/g), (match) => [
-          match[2],
-          match[1],
-        ]),
-      ),
-    [file?.template],
-  )
-
   // Load a file as an editable draft with the original retained for conflict detection.
   function load(data: FileState, path: string) {
     setReset((count) => count + 1)
@@ -172,6 +137,24 @@ export default function Config({ onDirty, config, onConfig, busy }: Props) {
     setStatus('')
     setChanges(undefined)
     setProblem('')
+  }
+
+  // Restore the template in memory while retaining the selected file for saving or undo.
+  async function restoreDefaults() {
+    setPending(true)
+    try {
+      const defaults = config === templatePath ? file! : await request(templatePath)
+      edit(defaults.source)
+      setPlan(defaults.plan)
+      setReset((count) => count + 1)
+      setRaw(!defaults.plan)
+      setProblem(defaults.problem || '')
+      if (defaults.plan) setStatus('Восстановлены значения по умолчанию.')
+    } catch (error) {
+      setProblem(String(error))
+    } finally {
+      setPending(false)
+    }
   }
 
   // Keep the template’s generated profile descriptions aligned with their rows.
@@ -266,7 +249,11 @@ export default function Config({ onDirty, config, onConfig, busy }: Props) {
           columns={[
             { title: 'Профиль', dataIndex: 'id' },
             {
-              title: 'Задержка, мс',
+              title: (
+                <Tooltip title="Задержка в одну сторону. Для пути туда и обратно стенд удваивает это число.">
+                  Задержка, мс
+                </Tooltip>
+              ),
               render: (_, item) => (
                 <InputNumber
                   min={0}
@@ -277,7 +264,9 @@ export default function Config({ onDirty, config, onConfig, busy }: Props) {
               ),
             },
             {
-              title: 'Потери, %',
+              title: (
+                <Tooltip title="Вероятность потери каждого пакета в одном направлении.">Потери, %</Tooltip>
+              ),
               render: (_, item) => (
                 <InputNumber
                   min={0}
@@ -292,32 +281,38 @@ export default function Config({ onDirty, config, onConfig, busy }: Props) {
             {
               width: 52,
               render: (_, item) => (
-                <Button
-                  aria-label={'Удалить ' + item.id}
-                  disabled={count === 1 || locked}
-                  type="text"
-                  danger
-                  icon={<Trash2 size={16} />}
-                  onClick={() => {
-                    draft.deleteIn(item.row)
-                    refreshProfiles()
-                    edit(draft.toString({ lineWidth: 0 }))
-                  }}
-                />
+                <Tooltip
+                  title={count === 1 ? 'Оставьте хотя бы один профиль.' : 'Убрать профиль из плана серии.'}
+                >
+                  <Button
+                    aria-label={'Удалить ' + item.id}
+                    disabled={count === 1 || locked}
+                    type="text"
+                    danger
+                    icon={<Trash2 size={16} />}
+                    onClick={() => {
+                      draft.deleteIn(item.row)
+                      refreshProfiles()
+                      edit(draft.toString({ lineWidth: 0 }))
+                    }}
+                  />
+                </Tooltip>
               ),
             },
           ]}
           footer={() => (
-            <Button type="dashed" block icon={<Plus size={16} />} onClick={addProfile}>
-              Добавить профиль
-            </Button>
+            <Tooltip title="Создать профиль без потерь с задержкой на 10 мс больше максимальной.">
+              <Button type="dashed" block icon={<Plus size={16} />} onClick={addProfile}>
+                Добавить профиль
+              </Button>
+            </Tooltip>
           )}
         />
       </Col>
     )
   }
 
-  // Reuse the source template's Russian hints across user-defined copies.
+  // Pair each editable field with its unit and purpose.
   function field(key: string, path: FieldPath) {
     const value = draft.getIn(path)
     if (key === 'policy' || typeof value === 'boolean') return null
@@ -358,8 +353,14 @@ export default function Config({ onDirty, config, onConfig, busy }: Props) {
     return (
       <Col xs={24} md={12} xl={8} key={key}>
         <Form.Item
-          label={hints[key] || key}
-          tooltip={'Параметр YAML · ' + path.join('.')}
+          label={fields[key]?.[0] || key}
+          tooltip={
+            <>
+              {fields[key]?.[1]}
+              <br />
+              <code>{path.join('.')}</code>
+            </>
+          }
           htmlFor={key}
           validateStatus={error ? 'error' : undefined}
           help={error ? problem : undefined}
@@ -376,7 +377,11 @@ export default function Config({ onDirty, config, onConfig, busy }: Props) {
         type="error"
         title={problem}
         action={
-          config !== templatePath && <Button onClick={() => onConfig(templatePath)}>Открыть шаблон</Button>
+          config !== templatePath && (
+            <Tooltip title="Загрузить исходный файл benchmark.yaml.">
+              <Button onClick={() => onConfig(templatePath)}>Открыть шаблон</Button>
+            </Tooltip>
+          )
         }
       />
     ) : (
@@ -399,19 +404,33 @@ export default function Config({ onDirty, config, onConfig, busy }: Props) {
             }
           }}
         />
-        <Button disabled={locked} onClick={() => (raw ? check('preview') : setRaw(true))}>
-          {raw ? 'К форме' : 'YAML'}
-        </Button>
-        <Button
-          disabled={!dirty || pending}
-          onClick={() => {
-            load(file, config)
-            setStatus('')
-          }}
-          icon={<RotateCcw size={15} />}
+        <Tooltip
+          title={raw ? 'Проверить YAML и открыть поля формы.' : 'Открыть текст настроек для ручной правки.'}
         >
-          Сбросить
-        </Button>
+          <Button disabled={locked} onClick={() => (raw ? check('preview') : setRaw(true))}>
+            {raw ? 'К форме' : 'YAML'}
+          </Button>
+        </Tooltip>
+        <Tooltip title="Вернуть последнюю сохранённую версию выбранного файла.">
+          <Button
+            disabled={!dirty || pending}
+            onClick={() => {
+              load(file, config)
+              setStatus('')
+            }}
+            icon={<RotateCcw size={15} />}
+          >
+            Отменить правки
+          </Button>
+        </Tooltip>
+        <Tooltip title="Вернуть все значения из benchmark.yaml. Файл изменится только после сохранения.">
+          <Button
+            disabled={locked || source === file.template}
+            onClick={restoreDefaults}
+          >
+            По умолчанию
+          </Button>
+        </Tooltip>
       </Flex>
       <Card size="small">
         <Flex wrap gap="middle" align="center">
@@ -427,9 +446,11 @@ export default function Config({ onDirty, config, onConfig, busy }: Props) {
           ) : (
             <Typography.Text type="secondary">Проверьте изменения для расчёта плана</Typography.Text>
           )}
-          <Button style={{ marginLeft: 'auto' }} disabled={locked} onClick={() => check('preview')}>
-            Проверить план
-          </Button>
+          <Tooltip title="Проверить настройки и рассчитать число запусков и длительность фаз без запуска стенда.">
+            <Button style={{ marginLeft: 'auto' }} disabled={locked} onClick={() => check('preview')}>
+              Проверить план
+            </Button>
+          </Tooltip>
         </Flex>
       </Card>
       {problem && !changes && (
@@ -486,14 +507,22 @@ export default function Config({ onDirty, config, onConfig, busy }: Props) {
                   setChanges(undefined)
                 }}
               />
-              <Button
-                icon={<Save size={16} />}
-                type="primary"
-                disabled={locked || !name || destination === templatePath}
-                onClick={() => check('review')}
+              <Tooltip
+                title={
+                  destination === config
+                    ? 'Проверить изменения перед обновлением файла.'
+                    : 'Проверить настройки перед сохранением в новый файл.'
+                }
               >
-                {destination === config ? 'Сохранить' : 'Сохранить копию'}
-              </Button>
+                <Button
+                  icon={<Save size={16} />}
+                  type="primary"
+                  disabled={locked || !name || destination === templatePath}
+                  onClick={() => check('review')}
+                >
+                  {destination === config ? 'Сохранить' : 'Сохранить копию'}
+                </Button>
+              </Tooltip>
             </Flex>
             <Typography.Text type="secondary">
               Шаблон benchmark.yaml доступен для чтения. Для новой копии укажите свободное имя латиницей.
@@ -504,7 +533,7 @@ export default function Config({ onDirty, config, onConfig, busy }: Props) {
       <Modal
         title={'Сохранить ' + destination + '?'}
         open={!!changes}
-        okText="Сохранить"
+        okText={<Tooltip title="Записать проверенные настройки в выбранный файл.">Сохранить</Tooltip>}
         cancelText="Отмена"
         confirmLoading={pending}
         okButtonProps={{ disabled: locked }}

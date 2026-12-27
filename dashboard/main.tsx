@@ -12,6 +12,7 @@ import {
   Flex,
   Input,
   Layout,
+  Grid,
   Menu,
   Progress,
   Radio,
@@ -42,7 +43,9 @@ import {
   ShieldCheck,
   SquareTerminal,
   Sun,
-  Waypoints,
+  LogOut,
+  PanelLeftClose,
+  PanelLeftOpen,
 } from 'lucide-react'
 import './main.css'
 
@@ -58,36 +61,45 @@ const menu = [
   SquareTerminal,
 ].map((Icon, index) => ({ key: String(index), label: sections[index], icon: <Icon size={18} /> }))
 const checks = [
-  [
-    'build',
-    'Сборка стенда',
-    'Собрать четыре Docker-образа и проверить TypeScript и Go. Требуется Linux ARM64 в Docker.',
-  ],
-  ['validate-config', 'Проверка YAML', 'Проверить структуру файла, значения и связи между полями.'],
-  ['show-plan', 'План серии', 'Рассчитать распределение блоков и длительность фаз до измерений.'],
-  ['smoke', 'Сеть и TLS', 'Проверить сертификаты, транспорты и маршрут через Docker.'],
+  ['build', 'Сборка стенда', 'Собрать четыре образа Docker и проверить код клиента и сервера.', '1–10 мин'],
+  ['validate-config', 'Проверка YAML', 'Найти ошибки в значениях и связях между настройками.', '2–10 с'],
+  ['show-plan', 'План серии', 'Рассчитать число запусков и длительность этапов без измерений.', '2–10 с'],
+  ['smoke', 'Сеть и TLS', 'Проверить сертификаты и соединение браузера с сервером.', '20–60 с'],
   [
     'measurement-smoke',
     'Пробные измерения',
-    'Выполнить короткие измерения WS и WT-S и проверить сохранённые результаты.',
+    'Проверить, как стенд измеряет WS и WT-S и сохраняет ответы.',
+    '3–5 мин',
   ],
-  ['docker-test', 'Диагностика Docker', 'Проверить инструменты диагностики на тестовых данных.'],
+  ['docker-test', 'Диагностика Docker', 'Проверить средства диагностики на тестовых данных.', '5–30 с'],
   [
     'python-test',
     'Все тесты Python',
-    'Собрать тестовый образ и запустить автономные тесты анализа и управления.',
+    'Собрать тестовый образ и проверить управление серией и анализ данных.',
+    '1–5 мин',
   ],
-  ['analysis-test', 'Анализ', 'Проверить расчёты метрик и формирование отчётов.'],
-  ['comparison-test', 'Сравнение', 'Проверить состав пар и построение сравнительных графиков.'],
-  ['controller-test', 'Контроллер', 'Проверить выбор следующего запуска и обработку сбоев.'],
-  ['acceptance-test', 'Допуск', 'Проверить условия допуска к эксперименту на тестовых данных.'],
+  ['analysis-test', 'Анализ', 'Проверить расчёт метрик и создание отчётов.', '10–60 с'],
+  ['comparison-test', 'Сравнение', 'Проверить пары прогонов и графики сравнения.', '10–60 с'],
+  ['controller-test', 'Контроллер', 'Проверить порядок запусков и обработку сбоев.', '5–20 с'],
+  ['acceptance-test', 'Допуск', 'Проверить правила допуска к серии на тестовых данных.', '5–30 с'],
   [
     'quick',
     'Планировщик',
-    'Собрать клиент и проверить интервалы отправки в локальном Chromium. Требуются зависимости клиента и runner.',
+    'Сравнить интервалы отправки в Chromium с сохранением снимков и без него.',
+    '2–4 мин',
   ],
-  ['quick-integration', 'Интеграция', 'Выполнить короткую интеграционную проверку Docker.'],
-  ['quick-calibration', 'Калибровка', 'Проверить настройку канала в Docker.'],
+  [
+    'quick-integration',
+    'Интеграция',
+    'Проверить обмен с сервером и сохранение снимков на последнем профиле.',
+    '1–5 мин',
+  ],
+  [
+    'quick-calibration',
+    'Калибровка',
+    'Измерить задержку и долю UDP-запросов без ответа для каждого профиля.',
+    '1–5 мин',
+  ],
 ]
 type Job = { series?: string; action: string; started: number; exit: number | null; isolated: boolean }
 type Status = {
@@ -241,9 +253,11 @@ function Terminal({ job, history, active }: { job: Job | null; history: Series[]
           allowClear
           onChange={(event) => filter(event.target.value)}
         />
-        <Button type={follow ? 'primary' : 'default'} onClick={() => toggle(!follow)}>
-          Автопрокрутка
-        </Button>
+        <Tooltip title="Показывать новые строки сразу. Отключите, чтобы читать предыдущие.">
+          <Button type={follow ? 'primary' : 'default'} onClick={() => toggle(!follow)}>
+            Автопрокрутка
+          </Button>
+        </Tooltip>
       </Flex>
       <pre ref={box} className="console">
         {output
@@ -254,8 +268,7 @@ function Terminal({ job, history, active }: { job: Job | null; history: Series[]
           : 'Вывод пока пуст'}
       </pre>
       <Typography.Text type="secondary">
-        В окне хранится до 200 000 последних символов. Для подробностей прогона выберите серию и журнал stdout
-        или stderr по его идентификатору.
+        Видны последние 200 000 символов. Выберите серию и журнал нужного прогона.
       </Typography.Text>
     </Card>
   )
@@ -264,12 +277,16 @@ function Terminal({ job, history, active }: { job: Job | null; history: Series[]
 // Coordinate navigation, local jobs and low-frequency monitoring.
 function Dashboard({ dark, toggle }: { dark: boolean; toggle: () => void }) {
   const { modal, message } = App.useApp()
-  const [collapsed, collapse] = useState(false)
+  const desktop = Grid.useBreakpoint().lg
+  const [compact, setCompact] = useState(false)
+  const [mobileOpen, setMobileOpen] = useState(false)
+  const collapsed = desktop ? compact : !mobileOpen
+  const menuAction = collapsed ? 'Развернуть меню' : 'Свернуть меню'
   const [page, setPage] = useState(0)
   const [dirty, setDirty] = useState(false)
   // Ask before discarding an unsaved configuration.
   function show(next: number) {
-    if (window.innerWidth < 992) collapse(true)
+    setMobileOpen(false)
     if (page === 1 && dirty && next !== page) {
       modal.confirm({
         title: 'Выйти из настроек без сохранения?',
@@ -291,7 +308,7 @@ function Dashboard({ dark, toggle }: { dark: boolean; toggle: () => void }) {
   const [error, setError] = useState('')
   const [selected, select] = useState<string>()
   const [isolated, isolate] = useState(true)
-  const [closed, close] = useState(false)
+  const [closed, close] = useState<'exit' | 'start'>()
   const [sending, send] = useState(false)
   const busy = !status || status.busy || sending || !!error
   const prepared = status?.prepared
@@ -361,7 +378,7 @@ function Dashboard({ dark, toggle }: { dark: boolean; toggle: () => void }) {
     try {
       const result: Job = await request('run', { action, config, isolated, series: prepared?.id })
       if (result.isolated) {
-        close(true)
+        close('start')
         return
       }
       if (action === 'start' && isolated) message.warning('Изоляция не подтверждена. Проверьте журнал серии.')
@@ -373,6 +390,36 @@ function Dashboard({ dark, toggle }: { dark: boolean; toggle: () => void }) {
       send(false)
     }
   }
+  const waiting = job?.exit === null && job.action !== 'start'
+  // End the local dashboard without signalling a detached experiment.
+  function exitDashboard() {
+    modal.confirm({
+      title: 'Выйти из панели?',
+      content:
+        (dirty ? 'Несохранённые правки пропадут. ' : '') +
+        'Сервер панели отключится для всех вкладок. Запущенная серия продолжит работу.',
+      okText: 'Выйти',
+      onOk: async () => {
+        send(true)
+        try {
+          await request('exit', {})
+          close('exit')
+        } catch (reason) {
+          message.error(String(reason))
+        } finally {
+          send(false)
+        }
+      },
+    })
+  }
+  if (closed === 'exit')
+    return (
+      <Result
+        status="success"
+        title="Панель отключена"
+        subTitle="Вкладку можно закрыть. Чтобы снова открыть панель, запустите ./dashboard/start.sh."
+      />
+    )
   if (closed)
     return (
       <Result
@@ -407,9 +454,11 @@ function Dashboard({ dark, toggle }: { dark: boolean; toggle: () => void }) {
               ))}
             </Flex>
           </div>
-          <Button icon={<Settings2 size={16} />} onClick={() => show(1)}>
-            Настроить
-          </Button>
+          <Tooltip title="Открыть файл и изменить план серии.">
+            <Button icon={<Settings2 size={16} />} onClick={() => show(1)}>
+              Настроить
+            </Button>
+          </Tooltip>
         </Flex>
         {plan ? (
           <Row gutter={[12, 16]} className="metrics">
@@ -444,9 +493,17 @@ function Dashboard({ dark, toggle }: { dark: boolean; toggle: () => void }) {
               <Flex align="center" gap={16}>
                 <span className="tile">{<Icon />}</span>
                 <div style={{ flex: 1 }}>
-                  <Button type="link" style={{ padding: 0, height: 'auto', fontWeight: 600 }}>
-                    {String(title)}
-                  </Button>
+                  <Tooltip
+                    title={
+                      index === 2
+                        ? 'Выбрать проверку или запустить базовый набор.'
+                        : 'Выбрать режим и запустить подготовленную серию.'
+                    }
+                  >
+                    <Button type="link" style={{ padding: 0, height: 'auto', fontWeight: 600 }}>
+                      {String(title)}
+                    </Button>
+                  </Tooltip>
                   <div className="caption">{String(description)}</div>
                 </div>
                 <ChevronRight size={18} />
@@ -458,16 +515,18 @@ function Dashboard({ dark, toggle }: { dark: boolean; toggle: () => void }) {
       <Card
         title="Последние серии"
         extra={
-          <Button
-            type="link"
-            disabled={busy}
-            onClick={() => {
-              select(undefined)
-              show(4)
-            }}
-          >
-            Все результаты <ArrowRight size={15} />
-          </Button>
+          <Tooltip title="Открыть графики и отчёты сохранённых серий.">
+            <Button
+              type="link"
+              disabled={busy}
+              onClick={() => {
+                select(undefined)
+                show(4)
+              }}
+            >
+              Все результаты <ArrowRight size={15} />
+            </Button>
+          </Tooltip>
         }
       >
         <Table
@@ -479,17 +538,19 @@ function Dashboard({ dark, toggle }: { dark: boolean; toggle: () => void }) {
             {
               title: 'Серия',
               render: (_, item) => (
-                <Button
-                  style={{ padding: 0 }}
-                  type="link"
-                  disabled={busy}
-                  onClick={() => {
-                    select(item.id)
-                    show(4)
-                  }}
-                >
-                  {item.id}
-                </Button>
+                <Tooltip title="Посмотреть метрики и файлы этой серии.">
+                  <Button
+                    style={{ padding: 0 }}
+                    type="link"
+                    disabled={busy}
+                    onClick={() => {
+                      select(item.id)
+                      show(4)
+                    }}
+                  >
+                    {item.id}
+                  </Button>
+                </Tooltip>
               ),
             },
             {
@@ -518,35 +579,56 @@ function Dashboard({ dark, toggle }: { dark: boolean; toggle: () => void }) {
   )
   const experiment = (
     <>
-      <Card title="Подготовка новой серии" extra={<Button onClick={() => show(1)}>Настройки</Button>}>
-        {plan && (
-          <Descriptions
-            column={{ xs: 1, sm: 2, md: 2, lg: 3, xl: 3, xxl: 3 }}
-            items={[
-              { label: 'Файл', children: config },
-              { label: 'Профили', children: plan.profiles.join(', ') },
-              { label: 'Транспорты', children: plan.modes.join(', ') },
-              { label: 'Частота', children: plan.frequency_hz + ' Гц' },
-              { label: 'Запуски', children: plan.runs },
-              { label: 'Бюджет', children: duration(plan.series_budget_seconds) },
-            ]}
-          />
-        )}
-        {plan && plan.series_budget_seconds > limit && (
-          <Alert
-            showIcon
-            type="warning"
-            title="Бюджет превышает 30 минут"
-            description="В настройках откройте «Время», задайте бюджет до 1800 секунд и сохраните копию. Сократите число блоков и профилей, чтобы серия успела завершиться."
-          />
-        )}
-        <p>
-          Подготовка соберёт образы, проверит сеть, выполнит пробные измерения и создаст серию с отдельным
-          сертификатом. Для продолжения существующей серии сразу переходите к запуску.
-        </p>
-        <Button disabled={busy || !plan || plan.series_budget_seconds > limit} onClick={() => run('prepare')}>
-          Подготовить новую серию
-        </Button>
+      <Card
+        title="Подготовка новой серии"
+        extra={
+          <Tooltip title="Изменить параметры новой серии">
+            <Button onClick={() => show(1)}>Настройки</Button>
+          </Tooltip>
+        }
+      >
+        <Flex vertical gap={20}>
+          {plan && (
+            <Descriptions
+              column={{ xs: 1, sm: 2, md: 2, lg: 3, xl: 3, xxl: 3 }}
+              items={[
+                { label: 'Файл', children: config },
+                { label: 'Профили', children: plan.profiles.join(', ') },
+                { label: 'Транспорты', children: plan.modes.join(', ') },
+                { label: 'Частота', children: plan.frequency_hz + ' Гц' },
+                { label: 'Запуски', children: plan.runs },
+                { label: 'Бюджет', children: duration(plan.series_budget_seconds) },
+              ]}
+            />
+          )}
+          {plan && plan.series_budget_seconds > limit && (
+            <Alert
+              showIcon
+              type="warning"
+              title="Бюджет превышает 30 минут"
+              description="В разделе «Настройки → Время» задайте до 1800 секунд и сохраните копию."
+            />
+          )}
+          <Flex wrap align="center" gap={14}>
+            <Tooltip
+              title={
+                plan && plan.series_budget_seconds > limit
+                  ? 'Сначала уменьшите бюджет до 30 минут.'
+                  : 'Собрать образы, проверить сеть и создать серию с отдельным сертификатом.'
+              }
+            >
+              <Button
+                disabled={busy || !plan || plan.series_budget_seconds > limit}
+                onClick={() => run('prepare')}
+              >
+                Подготовить новую серию
+              </Button>
+            </Tooltip>
+            <Typography.Text type="secondary">
+              Чтобы продолжить серию, перейдите к запуску ниже.
+            </Typography.Text>
+          </Flex>
+        </Flex>
       </Card>
       <Card title="Запуск и продолжение">
         <Flex vertical gap={18}>
@@ -555,11 +637,11 @@ function Dashboard({ dark, toggle }: { dark: boolean; toggle: () => void }) {
               showIcon
               title={prepared.id}
               description={
-                'Используется сохранённая конфигурация серии. Бюджет сбора с паузами — ' +
+                'Бюджет с паузами — ' +
                 duration(prepared.budget) +
                 '. ' +
                 (complete
-                  ? 'Все назначения завершены.'
+                  ? 'Серия завершена.'
                   : prepared.budget > limit
                     ? 'Для запуска нужна новая серия с бюджетом до 30 минут.'
                     : 'После сбора анализ выполняется отдельно.')
@@ -578,24 +660,36 @@ function Dashboard({ dark, toggle }: { dark: boolean; toggle: () => void }) {
           />
           <div>
             {isolated
-              ? 'Когда контроллер займёт стенд, сервер панели завершит работу. Закройте вкладку. Для просмотра журнала снова запустите ./dashboard/start.sh. Проверка среды может завершиться ошибкой уже после отключения панели.'
-              : 'Панель останется открытой. Она обновляет прогресс раз в 10 секунд и читает журнал на вкладке терминала. Это создаёт дополнительную нагрузку на компьютер.'}
+              ? 'После запуска панель отключится. Закройте вкладку, чтобы освободить ресурсы.'
+              : 'Панель обновляет прогресс каждые 10 секунд. Это создаёт дополнительную нагрузку.'}
           </div>
-          <Button
-            type="primary"
-            icon={<Play size={16} />}
-            disabled={busy || !prepared || prepared.budget > limit || complete}
-            onClick={() =>
-              modal.confirm({
-                title: 'Запустить измерения?',
-                content: prepared?.id + ' · ' + (isolated ? 'Изолированный режим' : 'Наблюдение'),
-                okText: 'Запустить',
-                onOk: () => run('start'),
-              })
+          <Tooltip
+            title={
+              complete
+                ? 'Серия завершена. Подготовьте новую.'
+                : !prepared || prepared.budget > limit
+                  ? 'Подготовьте серию с бюджетом до 30 минут.'
+                  : previous?.started_utc
+                    ? 'Выполнить оставшиеся прогоны с сохранёнными настройками.'
+                    : 'Начать измерения с настройками, сохранёнными при подготовке.'
             }
           >
-            {previous?.started_utc ? 'Продолжить серию' : 'Запустить серию'}
-          </Button>
+            <Button
+              type="primary"
+              icon={<Play size={16} />}
+              disabled={busy || !prepared || prepared.budget > limit || complete}
+              onClick={() =>
+                modal.confirm({
+                  title: 'Запустить измерения?',
+                  content: prepared?.id + ' · ' + (isolated ? 'Изолированный режим' : 'Наблюдение'),
+                  okText: 'Запустить',
+                  onOk: () => run('start'),
+                })
+              }
+            >
+              {previous?.started_utc ? 'Продолжить серию' : 'Запустить серию'}
+            </Button>
+          </Tooltip>
         </Flex>
       </Card>
     </>
@@ -605,14 +699,21 @@ function Dashboard({ dark, toggle }: { dark: boolean; toggle: () => void }) {
       <Layout.Sider
         theme={dark ? 'dark' : 'light'}
         width={228}
-        breakpoint="lg"
-        collapsedWidth={0}
+        trigger={null}
+        collapsedWidth={desktop ? 80 : 0}
         collapsed={collapsed}
-        onCollapse={collapse}
       >
         <div className="brand">
           <Activity size={29} />
-          Benchmark
+          {!collapsed && 'Benchmark'}
+          {!desktop && (
+            <Button
+              aria-label="Закрыть меню"
+              type="text"
+              icon={<PanelLeftClose size={18} />}
+              onClick={() => setMobileOpen(false)}
+            />
+          )}
         </div>
         <Menu
           mode="inline"
@@ -627,13 +728,39 @@ function Dashboard({ dark, toggle }: { dark: boolean; toggle: () => void }) {
       <Layout>
         <Layout.Header>
           <Flex justify="space-between" align="center">
-            <Flex className="location" gap={10} align="center">
-              <Waypoints size={18} /> Локальный стенд
+            <Flex gap={10} align="center">
+              <Tooltip title={menuAction}>
+                <Button
+                  aria-label={menuAction}
+                  aria-expanded={!collapsed}
+                  type="text"
+                  icon={collapsed ? <PanelLeftOpen size={20} /> : <PanelLeftClose size={20} />}
+                  onClick={() => (desktop ? setCompact(!compact) : setMobileOpen(true))}
+                />
+              </Tooltip>
+              <span className="location">Локальный стенд</span>
             </Flex>
             <Flex align="center" gap={12}>
               <Tag color={error ? 'red' : busy ? 'gold' : 'green'}>
                 {error ? 'Нет связи' : !status ? 'Подключение' : busy ? 'Стенд занят' : 'Нет активных задач'}
               </Tag>
+              <Tooltip
+                title={
+                  waiting
+                    ? 'Дождитесь окончания проверки или подготовки.'
+                    : 'Остановить сервер панели. Серия продолжит работу.'
+                }
+              >
+                <Button
+                  aria-label="Выйти"
+                  type="text"
+                  disabled={sending || waiting}
+                  icon={<LogOut size={18} />}
+                  onClick={exitDashboard}
+                >
+                  {desktop ? 'Выйти' : null}
+                </Button>
+              </Tooltip>
               <Tooltip title="Как начать">
                 <Button
                   aria-label="Справка"
@@ -645,8 +772,8 @@ function Dashboard({ dark, toggle }: { dark: boolean; toggle: () => void }) {
                       content: (
                         <>
                           <p>
-                            Сохраните копию настроек с бюджетом до 1800 секунд. Проверьте длительность
-                            прогрева и измерений. Сократите число блоков и сессий для короткой серии.
+                            Для короткой серии выберите один профиль, один блок и одну сессию. Задайте до 1800
+                            секунд и сохраните копию.
                           </p>
                           <p>
                             Включите Docker с Linux ARM64, подключите Mac к питанию и оставьте крышку
@@ -654,8 +781,8 @@ function Dashboard({ dark, toggle }: { dark: boolean; toggle: () => void }) {
                             свободного места на хосте и в Docker.
                           </p>
                           <p>
-                            В разделе «Эксперимент» подготовьте серию. После проверок вернитесь к запуску.
-                            Допуск действует 24 часа. При продолжении паузы входят в бюджет.
+                            Подготовьте серию в разделе «Эксперимент». Запустите её в течение суток. Паузы
+                            входят в бюджет.
                           </p>
                         </>
                       ),
@@ -663,12 +790,14 @@ function Dashboard({ dark, toggle }: { dark: boolean; toggle: () => void }) {
                   }
                 />
               </Tooltip>
-              <Button
-                type="text"
-                aria-label="Сменить тему"
-                icon={dark ? <Sun size={20} /> : <Moon size={20} />}
-                onClick={toggle}
-              />
+              <Tooltip title="Переключить светлую и тёмную темы.">
+                <Button
+                  type="text"
+                  aria-label="Сменить тему"
+                  icon={dark ? <Sun size={20} /> : <Moon size={20} />}
+                  onClick={toggle}
+                />
+              </Tooltip>
             </Flex>
           </Flex>
         </Layout.Header>
@@ -677,9 +806,16 @@ function Dashboard({ dark, toggle }: { dark: boolean; toggle: () => void }) {
             <Flex align="center" justify="space-between" wrap gap={12}>
               <h1>{sections[page]}</h1>
               {page === 0 && (
-                <Button type="primary" size="large" icon={<FlaskConical size={18} />} onClick={() => show(3)}>
-                  Новый эксперимент
-                </Button>
+                <Tooltip title="Проверить план и подготовить серию перед запуском.">
+                  <Button
+                    type="primary"
+                    size="large"
+                    icon={<FlaskConical size={18} />}
+                    onClick={() => show(3)}
+                  >
+                    Новый эксперимент
+                  </Button>
+                </Tooltip>
               )}
             </Flex>
             {error && (
@@ -690,7 +826,14 @@ function Dashboard({ dark, toggle }: { dark: boolean; toggle: () => void }) {
               />
             )}
             {current ? (
-              <Card title={current.id} extra={<Button onClick={() => show(5)}>Журнал</Button>}>
+              <Card
+                title={current.id}
+                extra={
+                  <Tooltip title="Посмотреть вывод и ошибки текущей серии.">
+                    <Button onClick={() => show(5)}>Журнал</Button>
+                  </Tooltip>
+                }
+              >
                 {current.finished} из {current.total} ·{' '}
                 {activeRun
                   ? [activeRun.mode, activeRun.profile, activeRun.run_id].join(' · ')
@@ -736,7 +879,13 @@ function Dashboard({ dark, toggle }: { dark: boolean; toggle: () => void }) {
                     ' · ' +
                     (job.exit === null ? 'Выполняется' : job.exit ? 'Код выхода ' + job.exit : 'Готово')
                   }
-                  action={page !== 5 && <Button onClick={() => show(5)}>Показать вывод</Button>}
+                  action={
+                    page !== 5 && (
+                      <Tooltip title="Открыть журнал последней команды.">
+                        <Button onClick={() => show(5)}>Показать вывод</Button>
+                      </Tooltip>
+                    )
+                  }
                 />
               )
             )}
@@ -757,14 +906,17 @@ function Dashboard({ dark, toggle }: { dark: boolean; toggle: () => void }) {
                 <Card
                   title="Проверки стенда"
                   extra={
-                    <Button type="primary" disabled={busy} onClick={() => run('all')}>
-                      Запустить базовые
-                    </Button>
+                    <Tooltip title="Запустить первые пять проверок по порядку. При первой ошибке стенд остановится и покажет журнал.">
+                      <Button type="primary" disabled={busy} onClick={() => run('all')}>
+                        Запустить базовые
+                      </Button>
+                    </Tooltip>
                   }
                 >
                   <p>
-                    Базовые проверки выполняются по порядку до первой ошибки. В набор входят первые пять
-                    команд. Выбран файл {config}.
+                    Первые пять проверок займут примерно 5–16 мин. Время зависит от настроек и кэша Docker.
+                    <br />
+                    Файл настроек — {config}.
                   </p>
                   <Table
                     rowKey={(row) => row[0]}
@@ -775,7 +927,11 @@ function Dashboard({ dark, toggle }: { dark: boolean; toggle: () => void }) {
                       {
                         render: (_, row) => (
                           <>
-                            <strong>{row[1]}</strong> <Typography.Text code>make {row[0]}</Typography.Text>
+                            <Flex align="center" wrap gap={8}>
+                              <strong>{row[1]}</strong>
+                              <Tag>≈ {row[3]}</Tag>
+                              <Typography.Text code>make {row[0]}</Typography.Text>
+                            </Flex>
                             <div className="caption">{row[2]}</div>
                           </>
                         ),
@@ -783,7 +939,7 @@ function Dashboard({ dark, toggle }: { dark: boolean; toggle: () => void }) {
                       {
                         width: 64,
                         render: (_, row) => (
-                          <Tooltip title={'Запустить ' + row[1]}>
+                          <Tooltip title={row[2] + ' Вывод откроется в терминале.'}>
                             <Button
                               disabled={busy}
                               aria-label={row[1]}

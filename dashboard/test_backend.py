@@ -132,6 +132,16 @@ class DashboardTests(unittest.TestCase):
             self.assertEqual(job["exit"], 2)
             self.assertEqual(job["series"], "final-test")
 
+    # Preserve managed checks while allowing a detached series to continue after exit.
+    def test_exit(self):
+        self.jobs.job = dict(action="prepare", exit=None)
+        with self.assertRaises(ValueError):
+            self.jobs.submit("/api/exit", {})
+        self.jobs.job["action"] = "start"
+        self.assertTrue(self.jobs.submit("/api/exit", {})["closing"])
+        with self.assertRaises(ValueError):
+            self.jobs.submit("/api/run", dict(action="build"))
+
     # Confirm isolated shutdown over HTTP only with a simulated executor lock.
     def test_http(self):
         server = backend.ThreadingHTTPServer(("127.0.0.1", 0), backend.Handler)
