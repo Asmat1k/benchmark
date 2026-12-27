@@ -3,7 +3,6 @@ import json
 import mimetypes
 import os
 import re
-import signal
 import subprocess
 import sys
 import tempfile
@@ -19,10 +18,8 @@ ROOT = Path(__file__).resolve().parents[2]
 DIST = ROOT / "dashboard/client/dist"
 MAIN = ROOT / "results/main"
 LATEST = ROOT / "build/latest-experiment"
-LIMIT_SECONDS = 1800
 LOCK_ATTEMPTS = 100
 LOCK_INTERVAL_SECONDS = 0.1
-TERMINATION_GRACE_SECONDS = 10
 MAX_REQUEST = 256 * 1024
 LOG_CHUNK = 64 * 1024
 ALL = ("build", "validate-config", "show-plan", "smoke", "measurement-smoke")
@@ -85,16 +82,14 @@ def experiment(series, env):
     current = prepared()
     if not current or current["id"] != series:
         raise ValueError("Подготовленная серия изменилась. Обновите страницу.")
-    if not 0 < current["budget"] <= LIMIT_SECONDS:
-        raise ValueError("Подготовьте серию с бюджетом не более 30 минут.")
     directory = MAIN / series
     outcomes = directory / "outcomes.json"
     if outcomes.exists():
         saved = json.loads(outcomes.read_text())
         if "deadline_utc" in saved:
             remaining = datetime.fromisoformat(saved["deadline_utc"]).timestamp() - time.time()
-            if not 0 < remaining <= LIMIT_SECONDS:
-                raise ValueError("Срок серии истёк или превышает 30 минут.")
+            if remaining <= 0:
+                raise ValueError("Срок серии истёк.")
         if all(row["status"] not in ("planned", "running") for row in saved["runs"]):
             raise ValueError("Серия уже завершена.")
     tls = ROOT / "build/series-tls" / series
@@ -103,21 +98,6 @@ def experiment(series, env):
     env["SERIES_TLS_DIR"] = str(tls)
     prefix = ["caffeinate", "-ims"] if sys.platform == "darwin" else []
     return prefix + ["make", "experiment", f"SERIES_DIR=results/main/{series}", "ALLOW_REAL_EXPERIMENTS=yes"]
-
-
-# Stop a timed-out check together with its child commands.
-def wait_check(process, log):
-    try:
-        return process.wait(timeout=LIMIT_SECONDS)
-    except subprocess.TimeoutExpired:
-        log.write("Превышен лимит 30 минут. Останавливаем проверку.\n".encode())
-        os.killpg(process.pid, signal.SIGTERM)
-        try:
-            process.wait(timeout=TERMINATION_GRACE_SECONDS)
-        except subprocess.TimeoutExpired:
-            os.killpg(process.pid, signal.SIGKILL)
-            process.wait()
-        return 124
 
 
 class Jobs:
@@ -173,8 +153,7 @@ class Jobs:
                     raise ValueError("Сохраните конфигурацию перед запуском.")
                 env["CONFIG"] = str(config.relative_to(ROOT))
                 if action == "prepare":
-                    if config_api.plan_for(config.read_text())["series_budget_seconds"] > LIMIT_SECONDS:
-                        raise ValueError("Для подготовки выберите бюджет до 30 минут.")
+                    config_api.plan_for(config.read_text())
                     command = ["./scripts/prepare-experiment.sh"]
                 else:
                     command = ["make", *(ALL if action == "all" else (action,))]
@@ -208,7 +187,7 @@ class Jobs:
 
     # Leave the detached executor independent of dashboard shutdown.
     def wait(self, process, job):
-        job["exit"] = process.wait() if job["action"] == "start" else wait_check(process, self.log)
+        job["exit"] = process.wait()
 
 
 class Handler(BaseHTTPRequestHandler):

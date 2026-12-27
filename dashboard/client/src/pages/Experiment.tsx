@@ -2,7 +2,7 @@ import { duration } from '../shared/duration'
 import type { Page } from '../shared/pages'
 import { Alert, App, Button, Card, Descriptions, Empty, Flex, Radio, Tooltip, Typography } from 'antd'
 import { Play } from 'lucide-react'
-import { Status, Plan, Series, limit } from '../shared/api'
+import { Status, Plan, Series } from '../shared/api'
 
 // Prepare a new series or continue the selected snapshot.
 export default function Experiment({
@@ -52,26 +52,9 @@ export default function Experiment({
               ]}
             />
           )}
-          {plan && plan.series_budget_seconds > limit && (
-            <Alert
-              showIcon
-              type="warning"
-              title="Бюджет превышает 30 минут"
-              description="В разделе «Настройки → Время» задайте до 1800 секунд и сохраните копию."
-            />
-          )}
           <Flex wrap align="center" gap={14}>
-            <Tooltip
-              title={
-                plan && plan.series_budget_seconds > limit
-                  ? 'Сначала уменьшите бюджет до 30 минут.'
-                  : 'Собрать образы, проверить сеть и создать серию с отдельным сертификатом.'
-              }
-            >
-              <Button
-                disabled={busy || !plan || plan.series_budget_seconds > limit}
-                onClick={() => run('prepare')}
-              >
+            <Tooltip title={'Собрать образы, проверить сеть и создать серию с отдельным сертификатом.'}>
+              <Button disabled={busy || !plan} onClick={() => run('prepare')}>
                 Подготовить новую серию
               </Button>
             </Tooltip>
@@ -91,11 +74,7 @@ export default function Experiment({
                 'Бюджет с паузами — ' +
                 duration(prepared.budget) +
                 '. ' +
-                (complete
-                  ? 'Серия завершена.'
-                  : prepared.budget > limit
-                    ? 'Для запуска нужна новая серия с бюджетом до 30 минут.'
-                    : 'После сбора анализ выполняется отдельно.')
+                (complete ? 'Серия завершена.' : 'После сбора анализ выполняется отдельно.')
               }
             />
           ) : (
@@ -118,8 +97,8 @@ export default function Experiment({
             title={
               complete
                 ? 'Серия завершена. Подготовьте новую.'
-                : !prepared || prepared.budget > limit
-                  ? 'Подготовьте серию с бюджетом до 30 минут.'
+                : !prepared
+                  ? 'Сначала подготовьте серию.'
                   : previous?.started_utc
                     ? 'Выполнить оставшиеся прогоны с сохранёнными настройками.'
                     : 'Начать измерения с настройками, сохранёнными при подготовке.'
@@ -128,7 +107,7 @@ export default function Experiment({
             <Button
               type="primary"
               icon={<Play size={16} />}
-              disabled={busy || !prepared || prepared.budget > limit || complete}
+              disabled={busy || !prepared || complete}
               onClick={() =>
                 modal.confirm({
                   title: 'Запустить измерения?',

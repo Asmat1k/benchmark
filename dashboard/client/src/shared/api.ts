@@ -26,7 +26,6 @@ export type Series = {
   deadline_utc?: string
 }
 export type Detail = Series & { runs: { run_id: string; status: string; mode: string; profile: string }[] }
-export const limit = 1800
 // Decode the server's JSON envelope and preserve validation messages.
 export async function request(path: string, body?: object) {
   const response = await fetch(

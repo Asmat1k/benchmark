@@ -27,7 +27,7 @@ class DashboardTests(unittest.TestCase):
         (tls / "cert.pem").touch()
         latest.write_text("results/main/final-test")
         self.admission = self.series / "admission.json"
-        self.admission.write_text(json.dumps({"limits": {"series_budget_seconds": 1800}}))
+        self.admission.write_text(json.dumps({"limits": {"series_budget_seconds": 54000}}))
         self.config = root / "configs/benchmark.yaml"
         self.config.parent.mkdir()
         self.config.touch()
@@ -37,25 +37,27 @@ class DashboardTests(unittest.TestCase):
         paths.start()
         self.addCleanup(paths.stop)
 
-    # Refuse stale selections, arbitrary commands and excessive budgets before spawn.
+    # Refuse stale selections, arbitrary commands and expired deadlines before spawn.
     def test_rejections(self):
         with patch("backend.subprocess.Popen") as popen:
             for body in ({"action": "start", "series": "wrong"}, {"action": "build; ls"}):
                 with self.assertRaises(ValueError):
                     self.jobs.submit("/api/run", body)
-            self.admission.write_text(json.dumps({"limits": {"series_budget_seconds": 1801}}))
+            (self.series / "outcomes.json").write_text(json.dumps({"deadline_utc": "2000-01-01T00:00:00+00:00"}))
             with self.assertRaises(ValueError):
                 self.jobs.submit("/api/run", {"action": "start", "series": "final-test"})
             popen.assert_not_called()
 
-    # Reject an oversized plan even if a stale browser enables preparation.
-    def test_prepare_limit(self):
+    # Pass a long configuration to the preparation script without a dashboard timeout.
+    def test_prepare_configured_budget(self):
         with patch("backend.config_api.path_for", return_value=self.config), patch(
-            "backend.config_api.plan_for", return_value={"series_budget_seconds": 1801}
-        ), patch("backend.subprocess.Popen") as spawn:
-            with self.assertRaisesRegex(ValueError, "30 минут"):
-                self.jobs.submit("/api/run", {"action": "prepare"})
-            spawn.assert_not_called()
+            "backend.config_api.plan_for", return_value={"series_budget_seconds": 54000}
+        ), patch("backend.subprocess.Popen") as spawn, patch(
+            "backend.threading.Thread.start", lambda thread: thread.run()
+        ):
+            self.jobs.submit("/api/run", {"action": "prepare"})
+            self.assertEqual(spawn.call_args.kwargs["env"]["CONFIG"], "configs/benchmark.yaml")
+            spawn.return_value.wait.assert_called_once_with()
 
     # An existing lock file is harmless once the external process releases it.
     def test_busy(self):
@@ -93,14 +95,12 @@ class DashboardTests(unittest.TestCase):
             self.assertEqual(self.jobs.output(0), {"text": "А", "offset": 2})
             self.assertEqual(self.jobs.output(2), {"text": "Б", "offset": 4})
 
-    # Apply the half-hour timeout to the whole command group.
-    def test_timeout(self):
-        process = Mock(pid=100)
-        process.wait.side_effect = [subprocess.TimeoutExpired("make", 1800), 0]
-        with patch("backend.os.killpg") as terminate:
-            self.assertEqual(backend.wait_check(process, self.jobs.log), 124)
-            terminate.assert_called_once_with(process.pid, backend.signal.SIGTERM)
-        self.assertEqual(process.wait.call_args_list[0].kwargs["timeout"], 1800)
+    # Resume a series whose saved deadline is several hours away.
+    def test_long_resume(self):
+        (self.series / "outcomes.json").write_text(json.dumps({
+            "deadline_utc": "2099-01-01T00:00:00+00:00", "runs": [{"status": "planned"}]
+        }))
+        self.assertIn("experiment", backend.experiment("final-test", {}))
 
     # Run a harmless substitute to test actual output redirection and exit status.
     def test_log(self):
