@@ -78,3 +78,45 @@ Strong success criteria let you loop independently. Weak criteria ("make it work
 ---
 
 **These guidelines are working if:** fewer unnecessary changes in diffs, fewer rewrites due to overcomplication, and clarifying questions come before implementation rather than after mistakes.
+
+## Project guide
+
+This local benchmark measures how network delay and packet loss affect round-trip time (RTT) and response deadlines in Chromium. It compares WebSocket (WS) with WebTransport streams (WT-S) in paired runs and reports WebTransport datagrams (WT-D) separately.
+
+### Architecture and data flow
+
+[compose.yaml](compose.yaml) connects the browser and echo server through a router that applies the selected network profile. The analyzer coordinates the experiment and processes the observations.
+
+| Area | Responsibility |
+|---|---|
+| [configs/](configs/README.md) | Experiment settings in `benchmark.yaml` and shared data formats. Each series uses a saved configuration snapshot. |
+| [src/client/](src/client/) | TypeScript running in Chromium schedules sends, validates replies and measures RTT to the first valid reply. |
+| [src/server/](src/server/) | Go serves the page and echoes frames unchanged over WebSocket and HTTP/3 WebTransport. |
+| [src/runner/](src/runner/) | Node.js and Playwright launch Chromium, check TLS and persist measurement checkpoints. |
+| [src/analysis/](src/README.md#analysis) | Python checks readiness, schedules runs, validates raw observations and generates reports. |
+| [docker/](docker/README.md) | Container builds, network setup and diagnostics invoked by the [Makefile](Makefile). |
+
+Trace a series through `admission.exploratory` → `execution.execution` → `measurement.raw` → `reporting.analyze`. The final report is under `derived/report.md` in the series directory.
+
+### Measurement contracts
+
+- For frame format changes, check both `src/client/src/protocol.ts` and `src/server/protocol/frame.go`.
+- Preserve the two time origins in [docs/metrics.md](docs/metrics.md). RTT starts at actual send time. Deadline and observation windows start at scheduled send time.
+- Q is the 95th percentile of eligible RTTs. S (on-time fraction) and U (unanswered fraction) include missed sends in their denominators. Keep unknown outcomes from interrupted runs separate. See [docs/analysis.md](docs/analysis.md) for comparison criteria.
+- Preserve existing series and raw observations in [results/](results/README.md). Use temporary data or synthetic fixtures for tests.
+
+### Development and verification
+
+Run commands from the repository root. The Docker build requires native Linux ARM64. Start with `make build` to build the images and check TypeScript and Go.
+
+| Change | Relevant check |
+|---|---|
+| Experiment settings or scheduling | `make validate-config` and `make show-plan` |
+| Python analysis or orchestration | `make python-test` |
+| Docker diagnostics | `make docker-test` |
+| TLS, transports or routing | `make smoke` |
+| Browser timing or measurement pipeline | `make measurement-smoke` (WS and WT-S) |
+
+Keep Python feature tests beside their modules and shared fixtures in `src/analysis/tests/fixtures/`. For a focused local test, use e.g. `PYTHONPATH=src/analysis python -m unittest execution.test_execution`. See [src/README.md](src/README.md) for dependencies and [docs/verification.md](docs/verification.md) for check coverage.
+
+For a full series, follow [docs/run.md](docs/run.md). Preparing a series creates a new one. To resume an interrupted series, rerun only `./scripts/start-experiment.sh`.

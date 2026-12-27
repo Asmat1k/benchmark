@@ -28,15 +28,16 @@ Python-модули готовят допуск и расписание, упр�
 | [reporting/](#analysis-reporting) | Статистика, анализ, графики и синтетический генератор |
 | [tests/](#analysis-tests) | Общие и интеграционные проверки без отдельного модуля фичи; fixtures |
 
-Команды запуска сохраняются в Makefile. При ручном запуске Python из корня репозитория задайте `PYTHONPATH=src/analysis`; в analyzer это уже настроено. Модули импортируются по полному имени, например `measurement.raw` и `admission.admission`.
+Команды запуска определены в `Makefile`. При ручном запуске Python из корня репозитория задайте `PYTHONPATH=src/analysis`; в analyzer это уже настроено. Модули импортируются по полному имени, например `measurement.raw` и `admission.admission`.
 
-Все проверки обнаруживаются рекурсивно:
+Полный набор тестов Python запускается в отдельном образе с Git. Из корня репозитория выполните обе команды.
 
 ```sh
-docker run --rm --network none -e PYTHONDONTWRITEBYTECODE=1 -e MPLCONFIGDIR=/tmp/matplotlib -v "$PWD:/bench" -w /bench wswt-bench-analyzer:dev python -B -m unittest discover -s src/analysis -v
+make build
+make python-test
 ```
 
-Можно запускать фичу: `python -m unittest discover -s src/analysis/execution -t src/analysis`, либо модуль: `python -m unittest execution.test_execution`. Полный старый набор содержит известные несовместимые fixtures; перенос не меняет критерии и исходы этих проверок.
+Для локальной проверки одного модуля с установленными зависимостями выполните `PYTHONPATH=src/analysis python3 -m unittest execution.test_execution`.
 
 <a id="analysis-admission"></a>
 
@@ -51,7 +52,7 @@ docker run --rm --network none -e PYTHONDONTWRITEBYTECODE=1 -e MPLCONFIGDIR=/tmp
 | [acceptance.py](analysis/admission/acceptance.py) | Статистические критерии калибровки, генератора и контрольных сравнений |
 | [collection.py](analysis/admission/collection.py) | Сбор и проверка входных свидетельств |
 | [browser_admission.py](analysis/admission/browser_admission.py) | Допуск браузерного исследования и проверка среды |
-| [limited_readiness.py](analysis/admission/limited_readiness.py) | Ограниченная готовность старого finite-пути |
+| [limited_readiness.py](analysis/admission/limited_readiness.py) | Проверка готовности для ограниченного набора запусков |
 
 Тесты `test_*.py` лежат рядом. Из корня: `PYTHONPATH=src/analysis python3 -m unittest discover -s src/analysis/admission -t src/analysis -v` (нужны зависимости анализатора). Общие команды и ограничения набора — в [README анализатора](#analysis).
 
@@ -59,7 +60,7 @@ docker run --rm --network none -e PYTHONDONTWRITEBYTECODE=1 -e MPLCONFIGDIR=/tmp
 
 ## Калибровка и качество отправителя
 
-Разбирает наблюдения калибровки и проверяет качество генерации нагрузки. Результаты используются при оценке готовности; текущий исследовательский режим сохраняет исторические отказы.
+Разбирает наблюдения калибровки и проверяет качество генерации нагрузки. Результаты используются при оценке готовности стенда.
 
 | Файл | Назначение |
 |---|---|
@@ -84,7 +85,7 @@ docker run --rm --network none -e PYTHONDONTWRITEBYTECODE=1 -e MPLCONFIGDIR=/tmp
 | [quarantine.py](analysis/execution/quarantine.py) | Сохранение неуспешных данных |
 | [violation.py](analysis/execution/violation.py) | Обнаружение и диагностика нарушений |
 | [experiments.py](analysis/execution/experiments.py) | Строгие этапы и оценка экспериментальных серий |
-| [replace.py](analysis/execution/replace.py) | Замена блоков старого строгого пути; не применяется в exploratory |
+| [replace.py](analysis/execution/replace.py) | Замена блоков при строгом допуске. В исследовательской серии замены запрещены |
 
 Тесты `test_*.py` лежат рядом. Из корня: `PYTHONPATH=src/analysis python3 -m unittest discover -s src/analysis/execution -t src/analysis -v` (нужны зависимости анализатора). Общие команды и ограничения набора — в [README анализатора](#analysis).
 
@@ -117,7 +118,7 @@ docker run --rm --network none -e PYTHONDONTWRITEBYTECODE=1 -e MPLCONFIGDIR=/tmp
 | [outcomes.py](analysis/reporting/outcomes.py) | Отчёт по всем назначениям, включая неполные и незапущенные |
 | [inference.py](analysis/reporting/inference.py) | Парные статистические расчёты |
 | [plots.py](analysis/reporting/plots.py) | Графики результатов |
-| [power.py](analysis/reporting/power.py) | Оценка мощности старого строгого пути |
+| [power.py](analysis/reporting/power.py) | Оценка статистической мощности по пилотной серии |
 | [synthetic.py](analysis/reporting/synthetic.py) | Генерация синтетических серий для проверок |
 
 Тесты `test_*.py` лежат рядом. Из корня: `PYTHONPATH=src/analysis python3 -m unittest discover -s src/analysis/reporting -t src/analysis -v` (нужны зависимости анализатора). Общие команды и ограничения набора — в [README анализатора](#analysis).
@@ -130,7 +131,7 @@ docker run --rm --network none -e PYTHONDONTWRITEBYTECODE=1 -e MPLCONFIGDIR=/tmp
 
 [fixtures/](#analysis-tests-fixtures) содержит синтетические документы для проверки схем и контрактов.
 
-Из корня с установленными зависимостями: `PYTHONPATH=src/analysis python3 -m unittest discover -s src/analysis/tests -t src/analysis -v`. Полный исторический набор содержит несовместимые fixtures; описание охвата — [docs/verification.md](../docs/verification.md).
+Из корня с установленными зависимостями: `PYTHONPATH=src/analysis python3 -m unittest discover -s src/analysis/tests -t src/analysis -v`. Описание охвата — [docs/verification.md](../docs/verification.md).
 
 <a id="analysis-tests-fixtures"></a>
 

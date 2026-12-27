@@ -1,6 +1,6 @@
 # Отдельная UDP-диагностика
 
-Основной пользовательский путь описан в [корневом README](../../README.md). Новая UDP-калибровка не является условием исследовательского браузерного сбора.
+Основной пользовательский путь описан в [корневом README](../../README.md). UDP-калибровку выполняют отдельно от исследовательской серии.
 
 Если этот диагностический сбор назначен отдельно, запустите из корня репозитория `SERIES_TLS_DIR=/absolute/path/to/tls sh docker/commands/calibration.sh`. Требуются свободные измерительные подсети и сертификат среды. Сбор создаёт отдельный каталог results/verify/diagnostic/calibration.* и удерживает measurement lock; чужие контейнеры не удаляются.
 
@@ -20,4 +20,4 @@ docker run --rm --network none -e BENCH_CONFIG_DIR -v "$PWD:/bench" -w /bench ws
 make calibrate ARGS="--kind real --input $RUN/publication/input.json --output $RUN/calibration-report.json --environment $ENVIRONMENT"
 ```
 
-Отказы сохраняются без изменения порогов, коррекции RTT или повторов ради passed. Подробные прежние разборы доступны в истории Git.
+Стенд сохраняет отказы. Он не меняет пороги, не корректирует RTT и не повторяет пробы автоматически.
