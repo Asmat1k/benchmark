@@ -1,35 +1,31 @@
 import numpy as np
 
 from calibration.calibration_blocks import process_diagnostics
-from measurement.raw import read, require
-from pathlib import Path
+from measurement.raw import require
+from runtime_config import config
 from calibration.sender_quality import evaluate, percentile
 
 
 METHOD = "observed-profile-check-v1"
-CONTRACT = dict(
-    method=METHOD,
-    window_slots=500,
-    loss_tolerance_pp=0.5,
-    shadow_phases=5,
-    shadow_window_slots=1200,
-    shadow_max_marked=12,
-    sender_overdue_ms=50,
-    deadline_ms=100,
-)
 
 
 # Compute loss fidelity.
 def loss_fidelity(drops, count, target):
-    return drops == 0 if target == 0 else count <= 200 * drops <= 3 * count
+    tolerance = config("plan")["calibration"]["loss_tolerance_pp"]
+    target_pct = round(100 * target)
+    return (
+        drops == 0
+        if target == 0
+        else abs(100 * drops / count - target_pct) <= tolerance
+    )
 
 
 # Compute rolling counts.
-def rolling_counts(values):
+def rolling_counts(values, width):
     prefix = [0]
     for value in values:
         prefix.append(prefix[-1] + int(value))
-    return [prefix[i + 1200] - prefix[i] for i in range(len(values) - 1199)]
+    return [prefix[i + width] - prefix[i] for i in range(len(values) - width + 1)]
 
 
 # Compute tail summary.
@@ -50,6 +46,7 @@ def tail_summary(probe):
             max_ms=max(values) if values else None,
         )
 
+    count = len(probe["sent_records"])
     returned = {r["id"] for r in replies}
     return dict(
         p99_threshold_ms=threshold,
@@ -58,33 +55,45 @@ def tail_summary(probe):
         tail=summary(tail),
         tail_records=tail,
         tail_pct_returned=100 * len(tail) / len(replies),
-        tail_pct_planned=100 * len(tail) / 10000,
-        missing_ids=[i for i in range(10000) if i not in returned],
+        tail_pct_planned=100 * len(tail) / count,
+        missing_ids=[i for i in range(count) if i not in returned],
     )
 
 
 # Compute sender check.
 def sender_check(probe, lossy):
-    result = evaluate(probe["sent_records"], 10000, enforce_max_lag=False)
+    settings = config("plan")["calibration"]
+    count = settings["probe_slots"]
+    phase_count = settings["shadow_phases"]
+    width = settings["shadow_window_slots"]
+    limit = settings["shadow_max_marked"]
+    result = evaluate(probe["sent_records"], count, enforce_max_lag=False)
+    spacing = (
+        result["limits"]["burst_window_ms"] / result["limits"]["max_burst_packets"]
+    )
     result.update(criteria_version=METHOD, preliminary=False)
     result["limits"] = dict(result["limits"])
     result["limits"].pop("max_lag_ms")
     result["limits"].update(
         version=METHOD,
-        min_spacing_ms=2.5,
-        shadow_window_slots=1200,
-        shadow_max_marked=12,
+        min_spacing_ms=spacing,
+        shadow_window_slots=width,
+        shadow_max_marked=limit,
     )
     phases = []
     replies = {r["id"]: r["rtt_ms"] for r in probe["reply_records"]}
-    for phase in range(5):
-        sends = probe["sent_records"][phase::5]
-        overdue = [r["t_send_ms"] - r["t_plan_ms"] >= 50 for r in sends]
+    for phase in range(phase_count):
+        sends = probe["sent_records"][phase::phase_count]
+        overdue = [
+            r["t_send_ms"] - r["t_plan_ms"] >= settings["sender_overdue_ms"]
+            for r in sends
+        ]
         known = [
             late
             or (
                 r["id"] in replies
-                and r["t_send_ms"] + replies[r["id"]] > r["t_plan_ms"] + 100
+                and r["t_send_ms"] + replies[r["id"]]
+                > r["t_plan_ms"] + settings["deadline_ms"]
             )
             for late, r in zip(overdue, sends)
         ]
@@ -92,11 +101,11 @@ def sender_check(probe, lossy):
             not late and r["id"] not in replies for late, r in zip(overdue, sends)
         ]
         counts = dict(
-            sender_overdue=rolling_counts(overdue),
-            known_timing_bad=rolling_counts(known),
-            unknown_reply=rolling_counts(unknown),
+            sender_overdue=rolling_counts(overdue, width),
+            known_timing_bad=rolling_counts(known, width),
+            unknown_reply=rolling_counts(unknown, width),
             bad_if_all_unknown_bad=rolling_counts(
-                [a or b for a, b in zip(known, unknown)]
+                [a or b for a, b in zip(known, unknown)], width
             ),
         )
         violations = [
@@ -107,20 +116,21 @@ def sender_check(probe, lossy):
                 known_timing_bad=counts["known_timing_bad"][i],
                 unknown_reply=counts["unknown_reply"][i],
             )
-            for i in range(801)
-            if counts["sender_overdue"][i] > 12
+            for i in range(len(counts["sender_overdue"]))
+            if counts["sender_overdue"][i] > limit
             or (
                 not lossy
                 and (
-                    counts["known_timing_bad"][i] > 12 or counts["unknown_reply"][i] > 0
+                    counts["known_timing_bad"][i] > limit
+                    or counts["unknown_reply"][i] > 0
                 )
             )
         ]
         phases.append(
             dict(
                 phase=phase,
-                denominator=1200,
-                count_limit=12,
+                denominator=width,
+                count_limit=limit,
                 counts=counts,
                 violations=violations,
             )
@@ -129,45 +139,45 @@ def sender_check(probe, lossy):
         result["reasons"].append(
             "observed shadow window budget or loss0 completeness violated"
         )
-    if result["metrics"]["gap_ms"]["min"] < 2.5 - 1e-8:
-        result["reasons"].append("UDP sender minimum spacing < 2.5 ms")
+    if result["metrics"]["gap_ms"]["min"] < spacing - 1e-8:
+        result["reasons"].append(f"UDP sender minimum spacing < {spacing:g} ms")
     result.update(
         status="failed" if result["reasons"] else "passed",
         shadow_phases=phases,
-        joint_deadline_complete=not lossy and len(replies) == 10000,
-        missing_reply_count=10000 - len(replies),
+        joint_deadline_complete=not lossy and len(replies) == count,
+        missing_reply_count=count - len(replies),
         tail=tail_summary(probe),
-        limitation="Observed 100Hz UDP proxy; loss1 joint counts are lower bounds, not complete deadline checks; no causal browser guarantee or maximum pause guarantee",
+        limitation="Observed UDP proxy; lossy joint counts are lower bounds, not complete deadline checks; no causal browser guarantee or maximum pause guarantee",
     )
     return result
 
 
 # Compute observed intervals.
 def observed_intervals(echo, review):
-    require(
-        read(Path("configs/plan.json"))["calibration"] == CONTRACT,
-        "fixed observed calibration contract",
-    )
+    settings = config("plan")["calibration"]
+    require(settings["method"] == METHOD, "observed calibration contract")
+    count = settings["probe_slots"]
+    width = settings["window_slots"]
     require(
         review.get("observed_period_reviewed") is True,
         "explicit observed-period review required",
     )
     bounds, diagnostics, windows = {}, {}, {}
     for label, probe in echo.items():
-        values = np.full(10000, np.nan)
+        values = np.full(count, np.nan)
         for reply in probe["reply_records"]:
             values[reply["id"]] = reply["rtt_ms"]
         diagnostics[label] = process_diagnostics(values)
         windows[label] = [
             dict(
                 start_id=i,
-                planned_count=500,
-                returned_count=int(np.isfinite(values[i : i + 500]).sum()),
-                median_ms=float(np.nanmedian(values[i : i + 500]))
-                if np.isfinite(values[i : i + 500]).any()
+                planned_count=width,
+                returned_count=int(np.isfinite(values[i : i + width]).sum()),
+                median_ms=float(np.nanmedian(values[i : i + width]))
+                if np.isfinite(values[i : i + width]).any()
                 else None,
             )
-            for i in range(0, 10000, 500)
+            for i in range(0, count, width)
         ]
         medians = [w["median_ms"] for w in windows[label]]
         bounds[label] = (

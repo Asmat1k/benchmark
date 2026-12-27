@@ -5,9 +5,12 @@ import { join } from "node:path";
 import { chromium } from "playwright";
 import { checkpointMeasurement, readSnapshot } from "./dist/checkpoint.js";
 
-const plan = JSON.parse(readFileSync("configs/plan.json"));
-const limits = JSON.parse(readFileSync("configs/thresholds.json"));
-const policy = JSON.parse(readFileSync("configs/policies/exploratory.json"));
+const config = process.env.BENCH_CONFIG_DIR;
+const plan = JSON.parse(readFileSync(join(config, "plan.json")));
+const limits = JSON.parse(readFileSync(join(config, "thresholds.json")));
+const policy = JSON.parse(readFileSync(join(config, "policy.json")));
+const runMs = (plan.warmup_slots + plan.measurement_slots - 1) * plan.interval_ms + limits.horizon_ms;
+const checkpointMs = Math.min(policy.limits.checkpoint_interval_ms, Math.floor(runMs / 2));
 const timeoutMs = 240_000;
 const directory = mkdtempSync(join(tmpdir(), "quick-bench-"));
 const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_EXECUTABLE });
@@ -25,7 +28,7 @@ async function run(checkpoints) {
     return route.abort();
   });
   await page.goto("https://bench.test/");
-  const stop = checkpoints && checkpointMeasurement(path, runId, policy.limits.checkpoint_interval_ms, () => readSnapshot(page));
+  const stop = checkpoints && checkpointMeasurement(path, runId, checkpointMs, () => readSnapshot(page));
   try {
     const result = await page.evaluate(async (spec) => {
       const { Measurement } = await import("/measurement.js");

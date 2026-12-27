@@ -52,7 +52,7 @@ services:
       net.ipv6.conf.all.disable_ipv6: 1
       net.ipv4.ip_forward: ${BENCH_FORWARD:-1}
     volumes:
-      - ${BENCH_PROFILES_FILE:-./configs/profiles.json}:/profiles.json:ro
+      - ${BENCH_PROFILES_FILE:-/dev/null}:/profiles.json:ro
     networks:
       browser_net:
         ipv4_address: 172.28.10.2

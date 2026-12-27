@@ -3,7 +3,8 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from jsonschema import Draft202012Validator
+from runtime_config import config_path
+from benchmark_config import load, CONFIGS
 
 from admission.admission import validate_freeze
 from measurement.raw import digest, read, validate_raw, write
@@ -11,20 +12,9 @@ from tests.test_measurement_integration import fixture, rehash
 
 
 class ThresholdContractTest(unittest.TestCase):
-    # Check boolean states preserve numeric contract.
-    def test_boolean_states_preserve_numeric_contract(self):
-        validator = Draft202012Validator(
-            read(Path("configs/schemas/thresholds.schema.json"))
-        )
-        original = read(Path("configs/thresholds.json"))
-        validator.validate(dict(original, aa_q_margin_ms=2, aa_s_margin_pp=1))
-        for state in (True, False):
-            value = dict(original, preliminary=state)
-            validator.validate(value)
-            value["calibration_margin_ms"] = 3
-            self.assertFalse(validator.is_valid(value))
-        for state in (None, 0, 1, "false"):
-            self.assertFalse(validator.is_valid(dict(original, preliminary=state)))
+    # Compare emitted thresholds with the validated YAML.
+    def test_compiled_thresholds(self):
+        self.assertEqual(read(config_path("thresholds")), load(CONFIGS / "benchmark.yaml")["thresholds"])
 
     # Check raw accepts both states with matching config and hashes.
     def test_raw_accepts_both_states_with_matching_config_and_hashes(self):
@@ -90,7 +80,7 @@ class ThresholdContractTest(unittest.TestCase):
         ):
             # Compute fixture read.
             def fixture_read(path):
-                if path == Path("configs/thresholds.json"):
+                if path == config_path("thresholds"):
                     return dict(actual_read(path), preliminary=state)
                 if path == Path("schedule"):
                     return dict(series_id="offline", runs=[])

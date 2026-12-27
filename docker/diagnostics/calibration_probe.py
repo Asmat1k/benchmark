@@ -1,17 +1,38 @@
 import hashlib
 import json
+import math
 import os
 import select
 import socket
 import struct
 import sys
 import time
+from pathlib import Path
 
+
+# Isolated probe containers mount only their compiled documents.
+def settings(name):
+    if "BENCH_CONFIG_DIR" in os.environ:
+        return json.loads(
+            (Path(os.environ["BENCH_CONFIG_DIR"]) / f"{name}.json").read_text()
+        )
+    from runtime_config import config
+
+    return config(name)
+
+
+PLAN = settings("plan")
+THRESHOLDS = settings("thresholds")
+SENDER = THRESHOLDS["udp_sender"]
 PORT = 29543
-FRAME_BYTES = 256
-PERIOD_NS = 10_000_000
-COUNT = 10_000
-MIN_ECHO_GAP_NS = 2_500_000
+FRAME_BYTES = PLAN["frame_bytes"]
+SATURATION_BYTES = 1200 if FRAME_BYTES != 1200 else 1201
+PERIOD_NS = 1_000_000_000 // THRESHOLDS["reserve_hz"]
+COUNT = PLAN["calibration"]["probe_slots"]
+DIAGNOSTIC_COUNT = min(COUNT, 1500)
+MIN_ECHO_GAP_NS = math.ceil(
+    SENDER["burst_window_ms"] * 1_000_000 / SENDER["max_burst_packets"]
+)
 MAX_ECHO_WAIT_NS = 0
 
 
@@ -52,9 +73,14 @@ def send(peer, saturation, collection_id, *, echo_count=COUNT):
         sender_cpu = min(os.sched_getaffinity(0))
         os.sched_setaffinity(0, {sender_cpu})
     tag = collection_tag(collection_id)
-    period = 800_000 if saturation else PERIOD_NS
-    count = 90_000 if saturation else echo_count
-    size = 1200 if saturation else FRAME_BYTES
+    size = SATURATION_BYTES if saturation else FRAME_BYTES
+    if saturation:
+        offered_mbit_s = 1.2 * settings("profiles")["rate_mbit_s"]
+        period = round(size * 8 * 1000 / offered_mbit_s)
+        count = math.ceil(72_000_000_000 / period)
+    else:
+        period = PERIOD_NS
+        count = echo_count
     sent, replies = [], []
     with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
         sock.connect((peer, PORT))
@@ -106,11 +132,15 @@ def send(peer, saturation, collection_id, *, echo_count=COUNT):
                     collection_id=collection_id,
                     sent=count,
                     frame_bytes=size,
-                    frequency_hz=100,
+                    frequency_hz=THRESHOLDS["reserve_hz"],
                     reply_records=replies,
                     rtt_ms=[r["rtt_ms"] for r in replies],
                     sent_records=[
-                        dict(id=i, t_plan_ms=i * 10, t_send_ms=(t - start) / 1e6)
+                        dict(
+                            id=i,
+                            t_plan_ms=i * (PERIOD_NS // 1_000_000),
+                            t_send_ms=(t - start) / 1e6,
+                        )
                         for i, t in enumerate(sent)
                     ],
                 )

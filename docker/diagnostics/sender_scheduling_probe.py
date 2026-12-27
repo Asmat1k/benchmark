@@ -37,12 +37,11 @@ if __name__ == "__main__":
         left, right = socket.socketpair()
         with diagnostic.TimedSocket(fileno=left.detach()) as sender, right:
             sent = [time.monotonic_ns()]
-            sender.send(diagnostic.probe.packet(0, 256, b"selftest"))
-            diagnostic.timed_receive(right, sent, 256, b"selftest")
+            sender.send(diagnostic.probe.packet(0, diagnostic.probe.FRAME_BYTES, b"selftest"))
+            diagnostic.timed_receive(right, sent, diagnostic.probe.FRAME_BYTES, b"selftest")
         print(json.dumps(dict(metadata=metadata, trace=diagnostic.trace)))
     else:
         probe = diagnostic.probe
-        probe.COUNT = 1500
         probe.select.select = diagnostic.timed_select
         probe.receive = diagnostic.timed_receive
         probe.socket.socket = diagnostic.TimedSocket
@@ -61,7 +60,7 @@ if __name__ == "__main__":
         before = diagnostic.usage()
         output = io.StringIO()
         with contextlib.redirect_stdout(output):
-            probe.send(sys.argv[1], False, sys.argv[2])
+            probe.send(sys.argv[1], False, sys.argv[2], echo_count=probe.DIAGNOSTIC_COUNT)
         result = json.loads(output.getvalue())
         result.update(
             diagnostic_only=True,

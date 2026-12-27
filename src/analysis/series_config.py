@@ -1,4 +1,5 @@
-from measurement.raw import ROOT, digest, read, require
+from runtime_config import runtime_root
+from measurement.raw import digest, read, require
 
 BROWSER_START_MS = 15000
 SMOKE_TIMEOUT_SECONDS = 30
@@ -11,7 +12,7 @@ def config_hashes(root):
     return {name: digest(root / name) for name in FILES}
 
 
-# Select a validated series snapshot or the original fixed protocol.
+# Select a validated series snapshot or the compiled diagnostic settings.
 def config_root(directory):
     root = directory / "config"
     admission = directory / "admission.json"
@@ -32,7 +33,7 @@ def config_root(directory):
         )
         check_compiled(root)
         return root
-    return ROOT / "configs"
+    return runtime_root()
 
 
 # Read the exact configuration recorded with each run.

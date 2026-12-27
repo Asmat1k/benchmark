@@ -10,7 +10,7 @@ project="wswt-$(basename "$run_dir" | tr '[:upper:].' '[:lower:]-')"
 compose() { docker compose -p "$project" "$@"; }
 work=$(mktemp -d)
 # Run the analyzer container.
-analyze() { docker run --rm --network none -v "$PWD:/bench" -w /bench wswt-bench-analyzer:dev python -B "$@"; }
+analyze() { docker run --rm --network none -e BENCH_CONFIG_DIR -v "$PWD:/bench" -w /bench wswt-bench-analyzer:dev python -B "$@"; }
 # Clean up resources when the command exits.
 cleanup() {
   code=$?
@@ -64,25 +64,46 @@ context() {
 context before
 for role in server browser; do
   name="$project-probe-$role"
-  docker run -d --rm --name "$name" --cap-drop ALL --network "container:$(compose ps -q "$role")" -v "$PWD/docker/diagnostics/calibration_probe.py:/probe.py:ro" wswt-bench-analyzer:dev python -B /probe.py serve >/dev/null
+  docker run -d --rm --name "$name" --cap-drop ALL --network "container:$(compose ps -q "$role")" -v "$PWD/docker/diagnostics/calibration_probe.py:/probe.py:ro" -v "$PWD/$BENCH_CONFIG_DIR:/config:ro" -e BENCH_CONFIG_DIR=/config wswt-bench-analyzer:dev python -B /probe.py serve >/dev/null
   for attempt in 1 2 3 4 5; do
     [ "$(docker logs "$name")" != ready ] || break
     sleep 1
   done
   test "$(docker logs "$name")" = ready
 done
-seed=20261108
-# Run profile for this command.
-profile() {
-  seed=$((seed + 2))
-  compose exec -T router sh /usr/local/bin/network profile "$1" "$seed" "$((seed + 1))" >"$dir/profile.txt"
-}
 # Run qdisc for this command.
 qdisc() { compose exec -T router tc -s -j qdisc show >"$dir/qdisc-$1.json"; }
-for collection in baseline-before r20p0-before r20p1-before r80p0-before r80p1-before r20p0-latency r20p1-latency r80p0-latency r80p1-latency r20p0-after r20p1-after r80p0-after r80p1-after baseline-after; do
+while read -r collection profile forward reverse <&7; do
   dir="$run_dir/$collection"
   mkdir "$dir"
-  profile "${collection%-*}"
+  compose exec -T router sh /usr/local/bin/network profile "$profile" "$forward" "$reverse" >"$dir/profile.txt"
+  case "$collection" in
+    saturation-*)
+    src=browser
+    dst=server
+    ip=172.28.20.10
+    if [ "${collection##*-}" = reverse ]; then
+      src=server
+      dst=browser
+      ip=172.28.10.10
+    fi
+    docker exec "$project-probe-$src" python -B /probe.py saturate "$ip" "$(basename "$run_dir")/$collection" >"$dir/probe.json" &
+    sender=$!
+    sleep 5
+    compose exec -T router sh -eu -c '
+          sample() {
+            cut -d" " -f1 /proc/uptime
+            cat "/sys/class/net/to_$1/statistics/rx_bytes"
+            tc -s -j qdisc show | jq -ce --arg dev "to_$2" ".[]|select(.kind==\"netem\" and .dev==\$dev)"
+          }
+          sample "$1" "$2"; sleep 61; sample "$1" "$2"
+        ' sh "$src" "$dst" >"$dir/window.txt"
+    wait "$sender"
+    sleep 2
+    qdisc stable
+    continue
+    ;;
+  esac
   qdisc before
   for role in server browser; do
     compose exec -d router sh -c 'role=$1; echo $$ > "/tmp/$role.pid"; exec tcpdump -Q in -n -U -s 96 -i "to_$role" -w "/tmp/$role.pcap" 2>"/tmp/$role.log"' sh "$role"
@@ -97,36 +118,7 @@ for collection in baseline-before r20p0-before r20p1-before r80p0-before r80p1-b
     compose exec -T router rm "/tmp/$role.log"
   done
   qdisc after
-done
-for loss in 0 1; do
-  for direction in forward reverse; do
-    dir="$run_dir/saturation-$loss-$direction"
-    mkdir "$dir"
-    profile "r20p$loss"
-    src=browser
-    dst=server
-    ip=172.28.20.10
-    if [ "$direction" = reverse ]; then
-      src=server
-      dst=browser
-      ip=172.28.10.10
-    fi
-    docker exec "$project-probe-$src" python -B /probe.py saturate "$ip" "$(basename "$run_dir")/$(basename "$dir")" >"$dir/probe.json" &
-    sender=$!
-    sleep 5
-    compose exec -T router sh -eu -c '
-          sample() {
-            cut -d" " -f1 /proc/uptime
-            cat "/sys/class/net/to_$1/statistics/rx_bytes"
-            tc -s -j qdisc show | jq -ce --arg dev "to_$2" ".[]|select(.kind==\"netem\" and .dev==\$dev)"
-          }
-          sample "$1" "$2"; sleep 61; sample "$1" "$2"
-        ' sh "$src" "$dst" >"$dir/window.txt"
-    wait "$sender"
-    sleep 2
-    qdisc stable
-  done
-done
+done 7< "$run_dir/assignments.txt"
 context after
 analyze docker/diagnostics/calibration_report.py seal "$run_dir"
 echo "$run_dir"

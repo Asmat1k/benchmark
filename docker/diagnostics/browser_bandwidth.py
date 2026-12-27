@@ -7,10 +7,11 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src/analysis"))
 
 from admission.admission import checked, ref, sources
-from calibration_report import rate
+from calibration_report import SATURATION_PROFILES, rate
+from runtime_config import config
 from measurement.diagnostic_input import diagnostic_raw
 from measurement.raw import read, require, rows
-from execution.schedule import make_schedule
+from execution.schedule import ACTIVE_MODES, make_schedule
 
 
 ACCOUNTING = "router netem dequeued skb bytes including Ethernet header; excludes FCS/preamble/IFG"
@@ -19,14 +20,15 @@ ACCOUNTING = "router netem dequeued skb bytes including Ethernet header; exclude
 # Load rates.
 def load_rates(folder):
     spec = read(folder / "run.json")
+    plan = config("plan")
     require(
         (spec["warmup_slots"], spec["measurement_slots"], spec["interval_ms"])
-        == (200, 1200, 50),
-        "bandwidth requires ordinary 20Hz load",
+        == (plan["warmup_slots"], plan["measurement_slots"], plan["interval_ms"]),
+        "bandwidth requires configured ordinary load",
     )
     slots = rows(folder / "warmup.jsonl") + rows(folder / "slots.jsonl")
     require(
-        len(slots) == 1400
+        len(slots) == plan["warmup_slots"] + plan["measurement_slots"]
         and all(
             s["send_state"] == "sent" and s["first_correct_echo_ms"] is not None
             for s in slots
@@ -83,14 +85,15 @@ def load_rates(folder):
 
 # Compute fractions.
 def fractions(loads, capacity):
+    limits = config("thresholds")
     require(
-        {r["mode"] for r in loads} == {"WS", "WT-S", "WT-D"} and len(loads) == 3,
+        {r["mode"] for r in loads} == set(ACTIVE_MODES) and len(loads) == len(ACTIVE_MODES),
         "all approved browser modes required",
     )
     require(
-        len(capacity) == 4
+        len(capacity) == 2 * len(SATURATION_PROFILES)
         and {(c["loss"], c["direction"]) for c in capacity}
-        == {(loss, d) for loss in (0, 0.01) for d in ("forward", "reverse")},
+        == {(loss / 100, d) for loss in SATURATION_PROFILES for d in ("forward", "reverse")},
         "capacity coverage",
     )
     ratios = []
@@ -107,7 +110,10 @@ def fractions(loads, capacity):
                 if c["direction"] == sample["direction"]
             ]
             require(
-                all(math.isfinite(v) and 9 <= v <= 11 for v in rates),
+                all(
+                    math.isfinite(v) and limits["rate_min_mbit_s"] <= v <= limits["rate_max_mbit_s"]
+                    for v in rates
+                ),
                 "capacity outside calibration limits",
             )
             offered = sample["mbit_s_upper"]
@@ -124,9 +130,9 @@ def fractions(loads, capacity):
     return dict(
         accounting_level=ACCOUNTING,
         main_bandwidth_fraction=maximum,
-        status="passed" if maximum < 0.1 else "failed",
+        status="passed" if maximum < limits["max_bandwidth_fraction_exclusive"] else "failed",
         ratios=ratios,
-        limitation="Conservative bound: all setup/warmup/measurement/drain bytes divided by 60 s; baseline only",
+        limitation="Conservative bound: all setup/warmup/measurement/drain bytes divided by the measurement duration; baseline only",
     )
 
 
@@ -135,9 +141,9 @@ def package(directory, calibration):
     hashes = sources()
     schedule = read(directory / "schedule.json")
     expected = make_schedule(
-        "diagnostic", directory.name, 1, 1, datagrams=True, baseline=True
+        "diagnostic", directory.name, 1, 1, datagrams=config("plan")["include_wt_d"], baseline=True
     )
-    expected["generator_hz"] = 20
+    expected["generator_hz"] = config("thresholds")["frequency_hz"]
     require(schedule == expected, "ordinary baseline diagnostic schedule required")
     require(
         not (directory / "STOP").exists()
@@ -183,7 +189,7 @@ def package(directory, calibration):
         evidence.extend(ref(p) for p in sorted(folder.iterdir()) if p.is_file())
     capacity = [
         rate(calibration / f"saturation-{loss}-{direction}", direction, loss / 100)
-        for loss in (0, 1)
+        for loss in SATURATION_PROFILES
         for direction in ("forward", "reverse")
     ]
     return dict(

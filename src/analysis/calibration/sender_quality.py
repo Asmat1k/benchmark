@@ -3,13 +3,12 @@ import math
 from decimal import Decimal
 from pathlib import Path
 
-
-ROOT = Path(__file__).resolve().parents[3]
+from runtime_config import config
 
 
 # Return the configured admission policy.
 def policy():
-    return json.loads((ROOT / "configs/thresholds.json").read_text())["udp_sender"]
+    return config("thresholds")["udp_sender"]
 
 
 # Reject inputs that do not satisfy the condition.
@@ -57,16 +56,17 @@ def evaluate(records, expected_count, enforce_max_lag=True):
         ),
         "UDP sender nonfinite timestamps",
     )
+    step_ms = 1000 // config("thresholds")["reserve_hz"]
     start = records[0]["t_plan_ms"]
     times = [r["t_send_ms"] for r in records]
     require(
-        all(r["t_plan_ms"] == start + i * 10 for i, r in enumerate(records)),
-        "UDP sender 100Hz plan grid",
+        all(r["t_plan_ms"] == start + i * step_ms for i, r in enumerate(records)),
+        "UDP sender plan grid",
     )
     require(all(a <= b for a, b in zip(times, times[1:])), "UDP sender clock/order")
     lags = [r["t_send_ms"] - r["t_plan_ms"] for r in records]
     require(min(lags) >= 0, "UDP sender early send")
-    late = [v >= 10 for v in lags]
+    late = [v >= step_ms for v in lags]
     gaps = [b - a for a, b in zip(times, times[1:])]
     groups = []
     for i, value in enumerate(late):

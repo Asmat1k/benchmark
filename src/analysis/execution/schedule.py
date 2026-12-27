@@ -5,10 +5,14 @@ from pathlib import Path
 
 import numpy as np
 
-DEFAULT_SEED = 20261108
+from runtime_config import config
+
+PLAN = config("plan")
+DEFAULT_SEED = PLAN["master_seed"]
 SERIES = ("smoke", "verify", "diagnostic", "pilot", "main")
-MODES = ("WS", "WT-S", "WT-D")
-PROFILES = ("r20p0", "r20p1", "r80p0", "r80p1")
+MODES = (*PLAN["required_modes"], PLAN["optional_mode"])
+ACTIVE_MODES = MODES if PLAN["include_wt_d"] else MODES[:2]
+PROFILES = tuple(profile["id"] for profile in config("profiles")["profiles"])
 
 
 # Generate the seeds for the scheduled runs.
@@ -28,8 +32,8 @@ def seeds(series, series_id, branch, *indexes, master_seed=DEFAULT_SEED):
 def make_schedule(
     series,
     series_id,
-    blocks=20,
-    sessions=4,
+    blocks=PLAN["preliminary_blocks_per_profile"],
+    sessions=PLAN["sessions"],
     datagrams=False,
     baseline=False,
     *,
@@ -152,11 +156,15 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser()
     p.add_argument("series", choices=SERIES)
     p.add_argument("directory", type=Path)
-    p.add_argument("--blocks", type=int, default=20)
-    p.add_argument("--sessions", type=int, default=4)
+    p.add_argument("--blocks", type=int, default=PLAN["preliminary_blocks_per_profile"])
+    p.add_argument("--sessions", type=int, default=PLAN["sessions"])
     p.add_argument("--datagrams", action="store_true")
     p.add_argument("--baseline", action="store_true")
-    p.add_argument("--generator-hz", type=int, choices=(20, 100))
+    thresholds = config("thresholds")
+    p.add_argument(
+        "--generator-hz", type=float,
+        choices=(thresholds["frequency_hz"], thresholds["reserve_hz"]),
+    )
     p.add_argument("--timer", action="store_true")
     args = p.parse_args()
     schedule = make_schedule(
@@ -164,7 +172,7 @@ if __name__ == "__main__":
         args.directory.name,
         args.blocks,
         args.sessions,
-        args.datagrams,
+        args.datagrams or (args.series in ("pilot", "main") and PLAN["include_wt_d"]),
         args.baseline,
     )
     if args.generator_hz:

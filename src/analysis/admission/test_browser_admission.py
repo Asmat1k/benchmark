@@ -4,6 +4,7 @@ from pathlib import Path
 from unittest.mock import patch
 
 from admission.browser_admission import create, validate
+from runtime_config import config
 from measurement.raw import digest, read, write
 
 
@@ -23,7 +24,7 @@ class BrowserAdmissionTests(unittest.TestCase):
                     )
                 },
                 config={
-                    name: read(Path("configs") / f"{name}.json")
+                    name: config(name)
                     for name in ("plan", "thresholds", "profiles")
                 },
             )

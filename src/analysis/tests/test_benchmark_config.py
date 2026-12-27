@@ -28,11 +28,10 @@ class BenchmarkConfigTests(unittest.TestCase):
         compiled = load(DEFAULT)
         compile_config(compiled, output)
         for key in ("plan", "profiles", "thresholds", "policy"):
-            source = "policies/exploratory" if key == "policy" else key
-            self.assertEqual(
-                json.loads((output / f"{key}.json").read_text()),
-                json.loads((CONFIGS / f"{source}.json").read_text()),
-            )
+            self.assertEqual(json.loads((output / f"{key}.json").read_text()), compiled[key])
+        self.assertEqual(compiled["plan"]["frame_bytes"], 256)
+        self.assertEqual(compiled["thresholds"]["frequency_hz"], 20)
+        self.assertEqual(compiled["policy"]["design"]["runs"], 240)
         with self.assertRaises(ValueError):
             compile_config(compiled, output)
 
@@ -56,7 +55,10 @@ class BenchmarkConfigTests(unittest.TestCase):
         )
         data["network"]["profiles"] = [dict(id="r40p2", delay_ms=20, loss_pct=2)]
         data["traffic"].update(interval_ms=25, frame_bytes=512)
-        data["thresholds"]["deadline_ms"] = 80
+        data["network"].update(jitter_ms=2, correlation_pct=33)
+        data["thresholds"].update(deadline_ms=80, aa_q_margin_ms=3)
+        data["calibration"].update(probe_slots=8000, max_bandwidth_fraction_exclusive=0.2)
+        data["generator"]["reserve_hz"] = 50
         self.path.write_text(yaml.safe_dump(data))
         config = load(self.path)
         self.assertEqual(config["policy"]["design"]["runs"], 6)
@@ -64,6 +66,11 @@ class BenchmarkConfigTests(unittest.TestCase):
         self.assertFalse(config["plan"]["include_wt_d"])
         self.assertEqual(config["thresholds"]["frequency_hz"], 40)
         self.assertEqual(config["plan"]["calibration"]["deadline_ms"], 80)
+        self.assertEqual(config["plan"]["calibration"]["probe_slots"], 8000)
+        self.assertEqual(config["profiles"]["correlation_pct"], 33)
+        self.assertEqual(config["thresholds"]["aa_q_margin_ms"], 3)
+        self.assertEqual(config["thresholds"]["reserve_hz"], 50)
+        self.assertEqual(config["thresholds"]["max_bandwidth_fraction_exclusive"], 0.2)
 
     # Reject ambiguous, unsupported and inconsistent settings before measurement.
     def test_invalid(self):
@@ -72,6 +79,12 @@ class BenchmarkConfigTests(unittest.TestCase):
             ("version: 1", "version: 1\nversion: 1"),
             ("version: 1", "version: 1\nunknown: true"),
             ("sessions: 4", "sessions: 21"),
+            ("pilot_min_blocks_per_profile: 5", "pilot_min_blocks_per_profile: 4"),
+            ("correlation_pct: 0", "correlation_pct: 1"),
+            ("jitter_ms: 0", "jitter_ms: 11"),
+            ("probe_slots: 10000", "probe_slots: 9999"),
+            ("reserve_hz: 100", "reserve_hz: 20"),
+            ("max_bandwidth_fraction_exclusive: 0.1", "max_bandwidth_fraction_exclusive: 0"),
             ("interval_ms: 50", "interval_ms: 0"),
             ("frame_bytes: 256", "frame_bytes: 1201"),
             ("frame_bytes: 256", "frame_bytes: 31"),

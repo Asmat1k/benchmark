@@ -32,8 +32,6 @@ def digest(path):
 
 # Compute binding digest.
 def binding_digest(path):
-    if str(path) == "docs/protocol.md":
-        return read(ROOT / "configs/contracts/protocol.json")["legacy_protocol_sha256"]
     return digest(Path(path))
 
 
@@ -148,16 +146,18 @@ def diagnostic_interval(schedule, default):
     frequency = schedule.get("generator_hz")
     if frequency is None:
         return default
+    from runtime_config import config
+
     require(
         schedule["series"] == "diagnostic"
-        and frequency in (20, 100)
+        and frequency in (1000 / default, config("thresholds")["reserve_hz"])
         and all(
             block["profile"] == "baseline" and block["design"] == "comparison"
             for block in schedule["blocks"]
         ),
         "generator frequency requires a baseline diagnostic schedule",
     )
-    return 1000 // frequency
+    return round(1000 / frequency)
 
 
 # Validate raw.
@@ -166,8 +166,6 @@ def validate_raw(folder, schedule_file, config_root=None, *, archived_sources=No
 
     selected = series_config_root(schedule_file.parent)
     compiled = selected == schedule_file.parent / "config"
-    if archived_sources is not None and not compiled:
-        selected = schedule_file.parent / "snapshot/source/configs"
     if config_root is None or compiled:
         config_root = selected
     checksums = validate_hashes(folder)
@@ -205,23 +203,13 @@ def validate_raw(folder, schedule_file, config_root=None, *, archived_sources=No
     ):
         ref = manifest[key]
         require(checksums.get(ref["path"]) == ref["sha256"], key)
-    protocol_hashes = {
-        digest(ROOT / "configs/contracts/protocol.json"),
-        binding_digest("docs/protocol.md"),
-    }
     require(
         manifest["config_sha256"] == digest(folder / "config.json")
-        and manifest["protocol_sha256"] in protocol_hashes,
+        and manifest["protocol_sha256"] == digest(ROOT / "configs/contracts/protocol.json"),
         "protocol/config hash",
     )
     config = read(folder / "config.json")
     require(config == documents(config_root), "config mismatch")
-    if not compiled:
-        for name, value in config.items():
-            schema = read(ROOT / "configs/schemas" / f"{name}.schema.json")
-            if archived_sources is not None and name == "thresholds":
-                schema["properties"]["max_lag_p99_ms"] = {"const": 5}
-            Draft202012Validator(schema).validate(value)
     security = read(folder / manifest["security"]["path"])
     require(
         security["secure_context"]
@@ -496,12 +484,13 @@ def validate_raw(folder, schedule_file, config_root=None, *, archived_sources=No
                 is_exploratory(schedule_file.parent),
                 "exploratory raw requires explicit series admission",
             )
-            from admission.admission import checked, sources
+            from admission.admission import checked
+            from admission.exploratory import series_sources
 
             admission = read(schedule_file.parent / "admission.json")
             require(
                 admission["source_hashes"]
-                == (sources() if archived_sources is None else archived_sources),
+                == (series_sources() if archived_sources is None else archived_sources),
                 "exploratory raw source changed",
             )
             require(
@@ -577,11 +566,7 @@ def validate_raw(folder, schedule_file, config_root=None, *, archived_sources=No
     from execution.series import context_snapshot
 
     context = read(folder / "context.json")
-    protocol_path = (
-        "docs/protocol.md"
-        if "docs/protocol.md" in context["bindings"]
-        else "configs/contracts/protocol.json"
-    )
+    protocol_path = "configs/contracts/protocol.json"
     require(
         context_snapshot(folder, protocol_path, selected)
         == context
@@ -590,11 +575,7 @@ def validate_raw(folder, schedule_file, config_root=None, *, archived_sources=No
     )
     environment = read(folder / manifest["environment"]["path"])
     provenance = read(folder / manifest["provenance"]["path"])
-    image_lock = (
-        "docker/config/images.lock.json"
-        if "docker/config/images.lock.json" in provenance["lock_hashes"]
-        else "docker/images.lock.json"
-    )
+    image_lock = "docker/config/images.lock.json"
     lock_hashes = {
         p: digest(Path(p))
         for p in (
@@ -652,9 +633,12 @@ def validate_raw(folder, schedule_file, config_root=None, *, archived_sources=No
             "large-receive-offload",
         ):
             require(snapshot["links"].count(f"{feature}: off") == 2, "path/offload")
+        baseline = run["profile"] == "baseline"
+        jitter = 0 if baseline else config["profiles"]["jitter_ms"]
+        correlation = 0 if baseline else config["profiles"]["correlation_pct"]
         profile = (
             dict(egress_delay_ms=0, egress_loss_pct=0)
-            if run["profile"] == "baseline"
+            if baseline
             else next(
                 p for p in config["profiles"]["profiles"] if p["id"] == run["profile"]
             )
@@ -669,14 +653,16 @@ def validate_raw(folder, schedule_file, config_root=None, *, archived_sources=No
                 if q.get("dev") == iface and q["kind"] == "netem"
             )
             opt = q["options"]
+            delay = opt.get("delay", {})
+            loss = opt.get("loss-random", {})
+            tc_precision = 1e-6
             require(
                 opt["seed"] == run[key]
-                and opt.get("delay", {}).get("delay", 0)
-                == profile["egress_delay_ms"] / 1000
-                and opt.get("delay", {}).get("jitter", 0) == 0
-                and opt.get("delay", {}).get("correlation", 0) == 0
-                and opt.get("loss-random", {}).get("loss", 0)
-                == profile["egress_loss_pct"] / 100
+                and abs(delay.get("delay", 0) - profile["egress_delay_ms"] / 1000) <= tc_precision
+                and abs(delay.get("jitter", 0) - jitter / 1000) <= tc_precision
+                and abs(delay.get("correlation", 0) - correlation / 100) <= tc_precision
+                and abs(loss.get("loss", 0) - profile["egress_loss_pct"] / 100) <= tc_precision
+                and loss.get("correlation", 0) == 0
                 and opt["limit"] == config["profiles"]["limit_packets"]
                 and opt["rate"]["rate"] == config["profiles"]["rate_mbit_s"] * 125000,
                 "path/qdisc",

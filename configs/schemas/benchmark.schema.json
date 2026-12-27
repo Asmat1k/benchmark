@@ -20,11 +20,11 @@
       "required": ["policy", "seed", "modes", "sessions", "blocks_per_profile", "pilot_min_blocks_per_profile"],
       "properties": {
         "policy": {"const": "exploratory-browser-study-v2"},
-        "seed": {"type": "integer", "minimum": 0},
+        "seed": {"type": "integer", "minimum": 0, "maximum": 4294967295},
         "modes": {"enum": [["WS", "WT-S"], ["WS", "WT-S", "WT-D"]]},
         "sessions": {"$ref": "#/$defs/positive"},
         "blocks_per_profile": {"$ref": "#/$defs/positive", "description": "Суммарное число блоков на профиль за все сессии."},
-        "pilot_min_blocks_per_profile": {"const": 5}
+        "pilot_min_blocks_per_profile": {"type": "integer", "minimum": 5}
       }
     },
     "traffic": {
@@ -45,10 +45,10 @@
       "required": ["mtu", "rate_mbit_s", "limit_packets", "jitter_ms", "correlation_pct", "profiles"],
       "properties": {
         "mtu": {"type": "integer", "minimum": 1280, "maximum": 1500},
-        "rate_mbit_s": {"$ref": "#/$defs/positive"},
+        "rate_mbit_s": {"$ref": "#/$defs/positive", "maximum": 1000000},
         "limit_packets": {"$ref": "#/$defs/positive"},
-        "jitter_ms": {"const": 0},
-        "correlation_pct": {"const": 0},
+        "jitter_ms": {"type": "integer", "minimum": 0},
+        "correlation_pct": {"type": "integer", "minimum": 0, "maximum": 100},
         "profiles": {
           "type": "array",
           "minItems": 1,
@@ -88,8 +88,10 @@
     "thresholds": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["deadline_ms", "horizon_ms", "practical_ms", "fullness_tolerance_pp", "max_uncompleted_pct"],
+      "required": ["aa_q_margin_ms", "aa_s_margin_pp", "deadline_ms", "horizon_ms", "practical_ms", "fullness_tolerance_pp", "max_uncompleted_pct"],
       "properties": {
+        "aa_q_margin_ms": {"type": "number", "exclusiveMinimum": 0},
+        "aa_s_margin_pp": {"$ref": "#/$defs/exclusiveLimit"},
         "deadline_ms": {"$ref": "#/$defs/positive"},
         "horizon_ms": {"$ref": "#/$defs/positive"},
         "practical_ms": {"type": "number", "exclusiveMinimum": 0},
@@ -104,41 +106,57 @@
       "properties": {
         "max_cpu_pct_exclusive": {"$ref": "#/$defs/exclusiveLimit"},
         "max_throttling_pct_exclusive": {"$ref": "#/$defs/exclusiveLimit"},
-        "max_timer_step_ms": {"const": 0.1},
-        "max_timer_p99_ms": {"const": 0.1}
+        "max_timer_step_ms": {"type": "number", "exclusiveMinimum": 0},
+        "max_timer_p99_ms": {"type": "number", "exclusiveMinimum": 0}
       }
     },
     "calibration": {
-      "const": {
-        "method": "observed-profile-check-v1",
-        "window_slots": 500,
-        "loss_tolerance_pp": 0.5,
-        "margin_ms": 2,
-        "rate_min_mbit_s": 9,
-        "rate_max_mbit_s": 11,
-        "shadow_phases": 5,
-        "shadow_window_slots": 1200,
-        "shadow_max_marked": 12,
-        "sender_overdue_ms": 50
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["method", "probe_slots", "window_slots", "loss_tolerance_pp", "margin_ms", "max_bandwidth_fraction_exclusive", "rate_min_mbit_s", "rate_max_mbit_s", "shadow_phases", "shadow_window_slots", "shadow_max_marked", "sender_overdue_ms"],
+      "properties": {
+        "method": {"const": "observed-profile-check-v1"},
+        "probe_slots": {"type": "integer", "minimum": 5},
+        "window_slots": {"$ref": "#/$defs/positive"},
+        "loss_tolerance_pp": {"$ref": "#/$defs/percentage"},
+        "margin_ms": {"type": "number", "minimum": 0},
+        "max_bandwidth_fraction_exclusive": {"type": "number", "exclusiveMinimum": 0, "maximum": 1},
+        "rate_min_mbit_s": {"type": "number", "exclusiveMinimum": 0},
+        "rate_max_mbit_s": {"type": "number", "exclusiveMinimum": 0},
+        "shadow_phases": {"$ref": "#/$defs/positive"},
+        "shadow_window_slots": {"$ref": "#/$defs/positive"},
+        "shadow_max_marked": {"type": "integer", "minimum": 0},
+        "sender_overdue_ms": {"type": "number", "exclusiveMinimum": 0}
       }
     },
     "generator": {
-      "const": {
-        "frequency_margin_hz": 0.1,
-        "reserve_hz": 100,
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["frequency_margin_hz", "reserve_hz", "udp_sender"],
+      "properties": {
+        "frequency_margin_hz": {"type": "number", "minimum": 0},
+        "reserve_hz": {"$ref": "#/$defs/positive"},
         "udp_sender": {
-          "max_late_pct": 1,
-          "max_lag_ms": 50,
-          "burst_window_ms": 10,
-          "max_burst_packets": 4
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["max_late_pct", "max_lag_ms", "burst_window_ms", "max_burst_packets"],
+          "properties": {
+            "max_late_pct": {"$ref": "#/$defs/percentage"},
+            "max_lag_ms": {"type": "number", "minimum": 0},
+            "burst_window_ms": {"$ref": "#/$defs/positive"},
+            "max_burst_packets": {"$ref": "#/$defs/positive"}
+          }
         }
       }
     },
     "analysis": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["bootstrap_replicates"],
-      "properties": {"bootstrap_replicates": {"$ref": "#/$defs/positive"}}
+      "required": ["bootstrap_replicates", "power_candidates"],
+      "properties": {
+        "bootstrap_replicates": {"$ref": "#/$defs/positive"},
+        "power_candidates": {"type": "array", "minItems": 1, "uniqueItems": true, "items": {"$ref": "#/$defs/positive"}}
+      }
     }
   }
 }

@@ -1,3 +1,4 @@
+from runtime_config import config_path
 import hashlib
 import json
 import ssl
@@ -35,7 +36,7 @@ def create_template(directory, schedule=None):
     )
     write(directory / "queue.json", [])
     config = {
-        name: read(Path("configs") / f"{name}.json")
+        name: read(config_path(name))
         for name in ("plan", "thresholds", "profiles")
     }
     for run in schedule["runs"]:
@@ -66,7 +67,7 @@ def create_template(directory, schedule=None):
             frame_bytes=config["plan"]["frame_bytes"],
             warmup_slots=1,
             measurement_slots=3,
-            interval_ms=50,
+            interval_ms=config["plan"]["interval_ms"],
             queue_limit_bytes=config["plan"]["queue_limit_bytes"],
             deadline_ms=config["thresholds"]["deadline_ms"],
             horizon_ms=config["thresholds"]["horizon_ms"],
@@ -76,7 +77,7 @@ def create_template(directory, schedule=None):
         for index in range(4):
             phase = int(index > 0)
             seq = str(index - phase)
-            plan = 1000 + index * 50
+            plan = 1000 + index * spec["interval_ms"]
             slot = dict(
                 schema_version=1,
                 run_id=run["run_id"],

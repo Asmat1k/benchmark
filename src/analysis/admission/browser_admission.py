@@ -3,6 +3,7 @@ from pathlib import Path
 
 from admission.admission import check_integrity, checked, ref, sources
 from admission.collection import environment
+from runtime_config import config
 from measurement.raw import binding_digest, digest, now, read, require, write
 
 POLICY = dict(
@@ -17,8 +18,7 @@ ADMISSION_SOURCE_CHANGES = {
     "src/analysis/admission/test_browser_admission.py",
     "docker/commands/collect-diagnostic.sh",
     "configs/contracts/protocol.json",
-    "configs/plan.json",
-    "configs/schemas/plan.schema.json",
+    "configs/benchmark.yaml",
     "docker/commands/measure.sh",
     "docker/commands/experiment.sh",
     "src/analysis/measurement/raw.py",
@@ -30,12 +30,13 @@ LIMITATIONS = [
     "historical-udp-calibration-failed",
     "vm-2vcpu-4109484032-bytes",
     "scheduler-backlog-unresolved",
-    "100hz-reserve-separate-from-20hz-main",
+    f"{config('thresholds')['reserve_hz']}hz-reserve-separate-from-"
+    f"{config('thresholds')['frequency_hz']}hz-main",
 ]
 
 
 # Compute current environment.
-def current_environment(path, config_dir=Path("configs")):
+def current_environment(path, config_dir=None):
     context = environment(path)
     require(
         all(binding_digest(name) == sha for name, sha in context["bindings"].items()),
@@ -44,7 +45,7 @@ def current_environment(path, config_dir=Path("configs")):
     require(
         context["config"]
         == {
-            name: read(config_dir / f"{name}.json")
+            name: config(name) if config_dir is None else read(config_dir / f"{name}.json")
             for name in ("plan", "thresholds", "profiles")
         },
         "browser admission stale environment config",

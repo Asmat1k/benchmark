@@ -15,6 +15,8 @@ plan = json.loads((root / "plan.json").read_text())
 limits = json.loads((root / "thresholds.json").read_text())
 profiles = json.loads((root / "profiles.json").read_text())
 print(plan["frame_bytes"], plan["master_seed"], limits["frequency_hz"], limits["reserve_hz"],
+      plan["calibration"]["probe_slots"], int(plan["include_wt_d"]),
+      max(profiles["profiles"], key=lambda p: (-p["egress_loss_pct"], p["egress_delay_ms"]))["id"],
       *(p["id"] for p in profiles["profiles"]))
 PY
 )
@@ -23,8 +25,19 @@ set_benchmark_values() {
   BENCH_FRAME_BYTES=$1
   BENCH_SEED=$2
   BENCH_FREQUENCIES="$3 $4"
-  shift 4
+  BENCH_PROBE_SLOTS=$5
+  BENCH_DATAGRAMS=$6
+  BENCH_RESPONSE_PROFILE=$7
+  shift 7
   BENCH_PROFILES="$*"
   export BENCH_FRAME_BYTES BENCH_SEED BENCH_FREQUENCIES BENCH_PROFILES
 }
 set_benchmark_values $config_values
+
+# Match the sender probe's diagnostic cap and clock period.
+sender_probe_seconds() {
+  PYTHONPATH="$PWD/docker/diagnostics:$PYTHONPATH" python3 -B -c '
+from calibration_probe import DIAGNOSTIC_COUNT, PERIOD_NS
+from math import ceil
+print(ceil(DIAGNOSTIC_COUNT * PERIOD_NS / 1e9))'
+}

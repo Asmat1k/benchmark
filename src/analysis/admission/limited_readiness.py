@@ -11,6 +11,8 @@ from admission.admission import (
 )
 from admission.browser_admission import ADMISSION_SOURCE_CHANGES, current_environment
 from measurement.raw import digest, now, read, require
+from execution.schedule import ACTIVE_MODES, PLAN, PROFILES
+from runtime_config import config, config_path
 
 VERSION = "finite-browser-study-v1"
 _HISTORICAL_APPROVED = {}
@@ -24,12 +26,12 @@ SOURCE_CHANGES = ADMISSION_SOURCE_CHANGES | {
 }
 DESIGN = dict(
     control_pairs_per_cell=1,
-    pilot_blocks_per_profile=5,
-    main_blocks_per_profile=20,
-    modes=["WS", "WT-S", "WT-D"],
-    profiles=["r20p0", "r20p1", "r80p0", "r80p1"],
-    repeat_effect_ms=2,
-    repeat_fullness_pp=1,
+    pilot_blocks_per_profile=PLAN["pilot_min_blocks_per_profile"],
+    main_blocks_per_profile=PLAN["preliminary_blocks_per_profile"],
+    modes=list(ACTIVE_MODES),
+    profiles=list(PROFILES),
+    repeat_effect_ms=config("thresholds")["aa_q_margin_ms"],
+    repeat_fullness_pp=config("thresholds")["aa_s_margin_pp"],
     sample="fixed-all-planned-outcomes",
 )
 
@@ -43,12 +45,12 @@ def policy(binding):
     )
     require(
         value["protocol"] == ref(Path("configs/contracts/protocol.json"))
-        and value["plan"] == ref(Path("configs/plan.json")),
+        and value["plan"] == ref(config_path("plan")),
         "finite study policy protocol/plan mismatch",
     )
     checked(value["rationale"])
     require(
-        read(Path("configs/plan.json")).get("execution_policy") == VERSION,
+        PLAN.get("execution_policy") == VERSION,
         "finite execution policy required",
     )
     return value
@@ -175,10 +177,12 @@ def gate_completion(report):
             "generator lacks complete evaluation",
         )
         runs = report["result"]["runs"]
+        thresholds = config("thresholds")
+        frequencies = (thresholds["frequency_hz"], thresholds["reserve_hz"])
         require(
             sorted((r["mode"], r["frequency_hz"]) for r in runs)
-            == sorted((m, hz) for m in DESIGN["modes"] for hz in (20, 100)),
-            "finite generator six-run coverage",
+            == sorted((m, hz) for m in DESIGN["modes"] for hz in frequencies),
+            "finite generator coverage",
         )
     else:
         result = report["result"]
@@ -190,7 +194,8 @@ def gate_completion(report):
             "finite smoke coverage/status",
         )
         require(
-            result["repeat_effect_ms"] == 2 and result["repeat_fullness_pp"] == 1,
+            result["repeat_effect_ms"] == DESIGN["repeat_effect_ms"]
+            and result["repeat_fullness_pp"] == DESIGN["repeat_fullness_pp"],
             "fixed reproduction tolerances",
         )
 

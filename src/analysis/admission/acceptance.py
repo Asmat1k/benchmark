@@ -5,8 +5,19 @@ from scipy.stats import beta, binom
 
 from reporting.inference import bootstrap, nearest_rank, rank_interval
 from measurement.raw import require
+from runtime_config import config
 from calibration.sender_quality import evaluate, policy
-from execution.schedule import MODES, PROFILES, block_runs, make_schedule, seeds
+from execution.schedule import (
+    ACTIVE_MODES,
+    MODES,
+    PROFILES,
+    block_runs,
+    make_schedule,
+    seeds,
+)
+
+
+MIN_INDEPENDENT_UNITS = 5
 
 
 # Compute exact binomial.
@@ -29,7 +40,7 @@ def exact_binomial(drops, count, confidence=0.99):
 def dependence(values):
     values = np.asarray(values, dtype=float)
     require(
-        len(values) >= 5 and np.isfinite(values).all(),
+        len(values) >= MIN_INDEPENDENT_UNITS and np.isfinite(values).all(),
         "insufficient/nonfinite independent units",
     )
     centered = values - np.mean(values)
@@ -46,23 +57,25 @@ def dependence(values):
 
 # Compute timer gate.
 def timer_gate(timer):
+    limits = config("thresholds")
     require(timer["count"] == 100000, "timer requires 100000 calls")
     return bool(
         timer["monotonic"]
         and timer["step_ms"] is not None
-        and 0 < timer["step_ms"] <= 0.1
-        and 0 <= timer["p99_overhead_ms"] <= 0.1
+        and 0 < timer["step_ms"] <= limits["max_timer_step_ms"]
+        and 0 <= timer["p99_overhead_ms"] <= limits["max_timer_p99_ms"]
     )
 
 
 # Compute probe records.
 def probe_records(probe, enforce_timing=True):
+    count = config("plan")["calibration"]["probe_slots"]
     sent, reply = probe["sent_records"], probe["reply_records"]
     require(
-        len(sent) == 10000 and len({r["id"] for r in sent}) == 10000,
-        "complete 10000 probe IDs required",
+        len(sent) == count and len({r["id"] for r in sent}) == count,
+        f"complete {count} probe IDs required",
     )
-    quality = evaluate(sent, 10000)
+    quality = evaluate(sent, count)
     if enforce_timing:
         require(
             quality["status"] == "passed",
@@ -89,22 +102,30 @@ def calibration(data):
     )
 
     observed = data.get("method") == OBSERVED_METHOD
+    plan = config("plan")
+    count = plan["calibration"]["probe_slots"]
+    network = config("profiles")
+    profiles = {p["id"]: p for p in network["profiles"]}
+    losses = {name: p["egress_loss_pct"] / 100 for name, p in profiles.items()}
+    thresholds = config("thresholds")
+    margin = thresholds["calibration_margin_ms"]
+    frequency = thresholds["reserve_hz"]
     require(
-        set(data["echo"]) == {"before", "after", *PROFILES}, "calibration membership"
+        set(data["echo"]) == {"before", "after", *profiles}, "calibration membership"
     )
     intervals, diagnostics, sender = {}, {}, {}
     for key, probe in data["echo"].items():
         require(
-            probe["sent"] == 10000
-            and probe["frame_bytes"] == 256
-            and probe["frequency_hz"] == 100,
+            probe["sent"] == count
+            and probe["frame_bytes"] == plan["frame_bytes"]
+            and probe["frequency_hz"] == frequency,
             "calibration probe contract",
         )
         probe_records(probe, enforce_timing=False)
         sender[key] = (
-            sender_check(probe, key.endswith("p1"))
+            sender_check(probe, losses.get(key, 0) > 0)
             if observed
-            else evaluate(probe["sent_records"], 10000)
+            else evaluate(probe["sent_records"], count)
         )
         require(
             probe["rtt_ms"] == [r["rtt_ms"] for r in probe["reply_records"]],
@@ -143,8 +164,8 @@ def calibration(data):
     )
     shifts = {}
     passed = True
-    for profile in PROFILES:
-        target = 20 if profile.startswith("r20") else 80
+    for profile in profiles:
+        target = 2 * profiles[profile]["egress_delay_ms"]
         shifts[profile] = {}
         for base in ("before", "after"):
             if observed and None in intervals[profile] + intervals[base]:
@@ -156,17 +177,18 @@ def calibration(data):
                 intervals[profile][1] - intervals[base][0],
             )
             shifts[profile][base] = [low, high]
-            passed &= target - 2 <= low <= high <= target + 2
+            passed &= target - margin <= low <= high <= target + margin
     loss = []
     require(
-        len(data["egress"]) == 16, "four profiles, before/after, two egresses required"
+        len(data["egress"]) == len(profiles) * 4,
+        "two egresses before/after per profile required",
     )
     identities = set()
     for egress in data["egress"]:
         identity = (egress["profile"], egress["when"], egress["direction"])
         require(
             identity not in identities
-            and identity[0] in PROFILES
+            and identity[0] in profiles
             and identity[1] in ("before", "after")
             and identity[2] in ("forward", "reverse"),
             "egress membership",
@@ -187,7 +209,7 @@ def calibration(data):
                 len(dropped), len(entered), 1 - 0.01 / 8 if block_result else 0.99
             )
         )
-        p = 0.01 if egress["profile"].endswith("p1") else 0.0
+        p = losses[egress["profile"]]
         okay = (
             (len(dropped) == 0)
             if p == 0
@@ -202,7 +224,8 @@ def calibration(data):
                 identity=list(identity),
                 **(
                     dict(
-                        observed_fraction=len(dropped) / len(entered), tolerance_pp=0.5
+                        observed_fraction=len(dropped) / len(entered),
+                        tolerance_pp=plan["calibration"]["loss_tolerance_pp"],
                     )
                     if observed
                     else dict(interval=interval, confidence=1 - 0.01 / 8)
@@ -216,7 +239,7 @@ def calibration(data):
             )
         )
         passed &= okay
-    for profile in PROFILES:
+    for profile in profiles:
         for when in ("before", "after"):
             forward = next(
                 e
@@ -241,14 +264,14 @@ def calibration(data):
                         forward["probe"]["frame_bytes"],
                         forward["probe"]["frequency_hz"],
                     )
-                    == (10000, 256, 100),
+                    == (count, plan["frame_bytes"], frequency),
                     "calibration loss probe contract",
                 )
             sent, returned = probe_records(forward["probe"], enforce_timing=False)
             sender[f"{profile}-{when}"] = (
-                sender_check(forward["probe"], profile.endswith("p1"))
+                sender_check(forward["probe"], losses[profile] > 0)
                 if observed
-                else evaluate(forward["probe"]["sent_records"], 10000)
+                else evaluate(forward["probe"]["sent_records"], count)
             )
             require(
                 set(forward["entered_ids"]) == sent,
@@ -262,10 +285,13 @@ def calibration(data):
                 returned == set(reverse["entered_ids"]) - set(reverse["dropped_ids"]),
                 "impossible echo survivors/counters",
             )
-    require(len(data["saturation"]) == 4, "loss0/lossy in both directions required")
+    require(
+        len(data["saturation"]) == 2 * len(set(losses.values())),
+        "saturation in both directions required",
+    )
     require(
         {(r["loss"], r["direction"]) for r in data["saturation"]}
-        == {(p, d) for p in (0, 0.01) for d in ("forward", "reverse")},
+        == {(p, d) for p in losses.values() for d in ("forward", "reverse")},
         "saturation membership",
     )
     for sample in data["saturation"]:
@@ -277,7 +303,7 @@ def calibration(data):
         )
         rate = sample["forwarded_bytes"] * 8 / sample["duration_s"] / 1e6
         sample["mbit_s"] = rate
-        passed &= 9 <= rate <= 11
+        passed &= thresholds["rate_min_mbit_s"] <= rate <= thresholds["rate_max_mbit_s"]
     require(
         data["trace_review"]["independent_units"] in (True, False),
         "independence assessment required",
@@ -285,7 +311,7 @@ def calibration(data):
     passed &= all(
         data["trace_review"][key] is True
         for key in (
-            "mtu_1500",
+            f"mtu_{network['mtu']}",
             "no_fragmentation",
             "no_unexpected_overflow",
             "headers_accounted",
@@ -299,7 +325,10 @@ def calibration(data):
         0 <= data["trace_review"]["main_bandwidth_fraction"],
         "negative bandwidth fraction",
     )
-    passed &= data["trace_review"]["main_bandwidth_fraction"] < 0.1
+    passed &= (
+        data["trace_review"]["main_bandwidth_fraction"]
+        < thresholds["max_bandwidth_fraction_exclusive"]
+    )
     uncertain = not data["trace_review"]["independent_units"] or any(
         d["suspect"] for d in diagnostics.values()
     )
@@ -326,27 +355,29 @@ def calibration(data):
         dependence=diagnostics,
         loss=loss,
         saturation=data["saturation"],
-        expected_echo_loss=0.0199,
+        expected_echo_loss=round(1 - (1 - max(losses.values())) ** 2, 12),
         survivor_bias="RTT intervals condition on returned echoes; loss0 and traces required",
     )
 
 
 # Compute generator gate.
 def generator_gate(data, include_wt_d=False):
+    limits = config("thresholds")
+    frequencies = (limits["frequency_hz"], limits["reserve_hz"])
     if any("mode" in r for r in data):
         require(
             sorted((r.get("mode", ""), r["frequency_hz"]) for r in data)
             == sorted(
                 (mode, hz)
                 for mode in (MODES if include_wt_d else MODES[:2])
-                for hz in (20, 100)
+                for hz in frequencies
             ),
-            "both modes and approved WT-D at 20/100 Hz required",
+            "both modes and approved WT-D at configured frequency required",
         )
     else:
         require(
-            {r["frequency_hz"] for r in data} == {20, 100} and len(data) == 2,
-            "20/100 Hz runs required",
+            {r["frequency_hz"] for r in data} == set(frequencies) and len(data) == 2,
+            "configured frequency runs required",
         )
     require(
         not include_wt_d or all("mode" in r for r in data),
@@ -358,7 +389,12 @@ def generator_gate(data, include_wt_d=False):
         require(
             len(slots) == run["measurement_slots"]
             and all(
-                s["t_plan_ms"] == slots[0]["t_plan_ms"] + i * 1000 / run["frequency_hz"]
+                math.isclose(
+                    s["t_plan_ms"] - slots[0]["t_plan_ms"],
+                    i * 1000 / run["frequency_hz"],
+                    rel_tol=0,
+                    abs_tol=1e-8,
+                )
                 for i, s in enumerate(slots)
             ),
             "generator frequency grid",
@@ -376,9 +412,7 @@ def generator_gate(data, include_wt_d=False):
             "generator slot/send state",
         )
         sent = [s for s in slots if s["t_send_ms"] is not None]
-        passed &= all(
-            s["send_state"] in ("sent", "scheduler_miss") for s in slots
-        )
+        passed &= all(s["send_state"] in ("sent", "scheduler_miss") for s in slots)
         require(
             len(sent) >= 2 and sent[-1]["t_send_ms"] > sent[0]["t_send_ms"],
             "generator send coverage",
@@ -452,7 +486,8 @@ def generator_gate(data, include_wt_d=False):
                 "generator resource correspondence",
             )
         require(
-            run["profile"] == "baseline" and run["measurement_slots"] >= 1200,
+            run["profile"] == "baseline"
+            and run["measurement_slots"] >= config("plan")["measurement_slots"],
             "loss0 generator contract",
         )
         require(
@@ -461,19 +496,32 @@ def generator_gate(data, include_wt_d=False):
         )
         passed &= run["oom"] == 0
         passed &= all(
-            run[f"{role}_cpu_pct_limit"] < 70 and run[f"{role}_throttling_pct"] < 1
+            run[f"{role}_cpu_pct_limit"] < limits["max_cpu_pct_exclusive"]
+            and run[f"{role}_throttling_pct"] < limits["max_throttling_pct_exclusive"]
             for role in ("browser", "server")
         )
-    return dict(status="passed" if passed else "failed", runs=data)
+    return dict(
+        status="passed" if passed else "failed",
+        runs=data,
+        frequency_within_margin=[
+            abs(run["observed_hz"] - run["frequency_hz"])
+            <= limits["frequency_margin_hz"]
+            for run in data
+        ],
+    )
 
 
 # Compute paired schedule.
-def paired_schedule(kind, identity, datagrams=False, blocks=20, smoke=False):
+def paired_schedule(kind, identity, datagrams=False, blocks=None, smoke=False):
+    plan = config("plan")
+    minimum = max(MIN_INDEPENDENT_UNITS, plan["preliminary_blocks_per_profile"])
+    if blocks is None:
+        blocks = minimum
     require(
-        kind in ("aa", "monitoring") and (blocks == 1 if smoke else blocks >= 20),
+        kind in ("aa", "monitoring") and (blocks == 1 if smoke else blocks >= minimum),
         "fixed control sample",
     )
-    sessions = 1 if smoke else 4
+    sessions = 1 if smoke else plan["sessions"]
     schedule = make_schedule("verify", identity, blocks, sessions, datagrams)
     rng = seeds("verify", identity, 8 if kind == "aa" else 9)
     old = schedule["blocks"]
@@ -511,6 +559,10 @@ def paired_schedule(kind, identity, datagrams=False, blocks=20, smoke=False):
 def equivalence(pairs, kind, identity, datagrams=False):
     require(kind in ("aa", "monitoring"), "unknown equivalence design")
     groups, shifts = [], []
+    plan = config("plan")
+    limits = config("thresholds")
+    q_margin = limits["aa_q_margin_ms"]
+    s_margin = limits["aa_s_margin_pp"]
     expected = {(m, p) for m in (MODES if datagrams else MODES[:2]) for p in PROFILES}
     require(
         {(p["mode"], p["profile"]) for p in pairs} == expected,
@@ -519,7 +571,10 @@ def equivalence(pairs, kind, identity, datagrams=False):
     require(len({p["attempt_id"] for p in pairs}) == len(pairs), "duplicate pair")
     for index, (mode, profile) in enumerate(sorted(expected)):
         members = [p for p in pairs if (p["mode"], p["profile"]) == (mode, profile)]
-        require(len(members) >= 20, "minimum 20 independent pairs")
+        require(
+            len(members) >= max(MIN_INDEPENDENT_UNITS, plan["preliminary_blocks_per_profile"]),
+            "minimum independent pairs",
+        )
         require(
             all(p["fresh_processes"] and p["independence_reviewed"] for p in members),
             "pair independence/freshness",
@@ -550,15 +605,20 @@ def equivalence(pairs, kind, identity, datagrams=False):
                 else b["Q_ms"] - a["Q_ms"]
             )
             fullness.append(b["S_pct"] - a["S_pct"])
-            complete &= all(s["U_pct"] <= 1 and s["disconnects"] == 0 for s in (a, b))
+            complete &= all(
+                s["U_pct"] <= limits["max_uncompleted_pct"] and s["disconnects"] == 0
+                for s in (a, b)
+            )
         rng = seeds("verify", identity, 10, index)
-        indices = rng.integers(0, len(members), size=(10000, len(members)))
+        indices = rng.integers(
+            0, len(members), size=(plan["bootstrap_replicates"], len(members))
+        )
         q = rank_interval(effects)["bounds"] if None not in effects else None
         s = bootstrap(fullness, indices, 0.95)
         okay = (
             q is not None
-            and -2 <= q[0] <= q[1] <= 2
-            and -1 <= s["bounds"][0] <= s["bounds"][1] <= 1
+            and -q_margin <= q[0] <= q[1] <= q_margin
+            and -s_margin <= s["bounds"][0] <= s["bounds"][1] <= s_margin
         )
         drift = dependence(fullness)
         q_drift = dependence(effects) if None not in effects else None
@@ -593,10 +653,10 @@ def equivalence(pairs, kind, identity, datagrams=False):
         status=status,
         groups=groups,
         shifts=shifts,
-        repeat_effect_ms=max(2, float(np.percentile([abs(v[0]) for v in shifts], 95)))
+        repeat_effect_ms=max(q_margin, float(np.percentile([abs(v[0]) for v in shifts], 95)))
         if shifts
         else None,
-        repeat_fullness_pp=max(1, float(np.percentile([abs(v[1]) for v in shifts], 95)))
+        repeat_fullness_pp=max(s_margin, float(np.percentile([abs(v[1]) for v in shifts], 95)))
         if shifts
         else None,
     )
@@ -605,7 +665,7 @@ def equivalence(pairs, kind, identity, datagrams=False):
 # Compute control smoke.
 def control_smoke(pairs, kind):
     require(kind in ("aa", "monitoring"), "unknown smoke control")
-    expected = {(mode, profile) for mode in MODES for profile in PROFILES}
+    expected = {(mode, profile) for mode in ACTIVE_MODES for profile in PROFILES}
     require(
         len(pairs) == len(expected)
         and {(p["mode"], p["profile"]) for p in pairs} == expected,
@@ -650,8 +710,8 @@ def control_smoke(pairs, kind):
         status="inconclusive",
         design="control-smoke-v1",
         groups=groups,
-        repeat_effect_ms=2,
-        repeat_fullness_pp=1,
+        repeat_effect_ms=config("thresholds")["aa_q_margin_ms"],
+        repeat_fullness_pp=config("thresholds")["aa_s_margin_pp"],
         limitations=[
             "One pair per cell checks collection behavior; does not establish equivalence or estimate drift."
         ],

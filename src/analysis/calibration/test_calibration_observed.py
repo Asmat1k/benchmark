@@ -1,12 +1,12 @@
 import copy
 import unittest
-from pathlib import Path
+from unittest.mock import patch
 
 from admission.acceptance import calibration
-from calibration.calibration_observed import CONTRACT, METHOD, sender_check
-from measurement.raw import read
+from calibration.calibration_observed import METHOD, sender_check
 from calibration.sender_quality import evaluate
 from admission import test_acceptance
+from runtime_config import config
 
 
 class ObservedCalibrationTests(unittest.TestCase):
@@ -21,9 +21,61 @@ class ObservedCalibrationTests(unittest.TestCase):
         )
         return data
 
+    # Apply the configured timer and CPU limits without changing measured data.
+    def test_custom_resource_limits(self):
+        from admission.acceptance import generator_gate, timer_gate
+
+        timer = dict(count=100000, monotonic=True, step_ms=0.1, p99_overhead_ms=0.1)
+        runs = test_acceptance.AcceptanceTests().generator_fixture()
+        self.assertTrue(timer_gate(timer))
+        self.assertEqual(generator_gate(runs)["status"], "passed")
+        with patch.dict(
+            config("thresholds"), max_timer_step_ms=0.05, max_cpu_pct_exclusive=10
+        ):
+            self.assertFalse(timer_gate(timer))
+            self.assertEqual(generator_gate(runs)["status"], "failed")
+
+    # Verify a short probe with custom rate, phase count, deadlines and loss target.
+    def test_custom_probe(self):
+        from calibration.calibration_observed import loss_fidelity, observed_intervals
+
+        settings = config("plan")["calibration"]
+        with (
+            patch.dict(
+                settings,
+                probe_slots=24,
+                shadow_phases=2,
+                shadow_window_slots=8,
+                shadow_max_marked=1,
+                window_slots=6,
+                deadline_ms=10,
+                loss_tolerance_pp=0.25,
+            ),
+            patch.dict(config("thresholds"), reserve_hz=50),
+        ):
+            probe = dict(
+                sent_records=[
+                    dict(id=i, t_plan_ms=i * 20, t_send_ms=i * 20) for i in range(24)
+                ],
+                reply_records=[
+                    dict(id=i, rtt_ms=11 if i == 2 else 1) for i in range(24)
+                ],
+            )
+            result = sender_check(probe, False)
+            self.assertEqual(result["status"], "passed")
+            self.assertEqual(len(result["shadow_phases"]), 2)
+            counts = result["shadow_phases"][0]["counts"]["known_timing_bad"]
+            self.assertEqual(counts, [1, 1, 0, 0, 0])
+            _, _, observed = observed_intervals(
+                {"before": probe}, dict(observed_period_reviewed=True)
+            )
+            self.assertEqual(len(observed["window_medians"]["before"]), 4)
+            self.assertTrue(loss_fidelity(9, 400, 0.02))
+            self.assertFalse(loss_fidelity(10, 400, 0.02))
+
     # Check contract all windows and no mutation.
     def test_contract_all_windows_and_no_mutation(self):
-        self.assertEqual(read(Path("configs/plan.json"))["calibration"], CONTRACT)
+        self.assertEqual(config("plan")["calibration"]["method"], METHOD)
         data = self.fixture()
         before = copy.deepcopy(data)
         result = calibration(data)

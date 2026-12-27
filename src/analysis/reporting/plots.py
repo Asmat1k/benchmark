@@ -15,7 +15,7 @@ from measurement.raw import digest, write
 
 
 # Write the report figures.
-def figures(output, runs, rtts, profiles, thresholds):
+def figures(output, runs, rtts, profiles, thresholds, interval_key):
     from reporting.analyze import csv_table, json_numbers
 
     folder = output / "figures"
@@ -40,8 +40,8 @@ def figures(output, runs, rtts, profiles, thresholds):
                 profile=p["profile"],
                 n=p["n"],
                 theta_ms=p["theta_ms"],
-                Q_low_ms=p["CI9875"]["bounds"][0] if p["CI9875"] else None,
-                Q_high_ms=p["CI9875"]["bounds"][1] if p["CI9875"] else None,
+                Q_low_ms=p[interval_key]["bounds"][0] if p[interval_key] else None,
+                Q_high_ms=p[interval_key]["bounds"][1] if p[interval_key] else None,
                 mean_delta_S_pp=p["fullness"]["estimate"] if p["fullness"] else None,
                 S_low_pp=p["fullness"]["bounds"][0] if p["fullness"] else None,
                 S_high_pp=p["fullness"]["bounds"][1] if p["fullness"] else None,
@@ -84,12 +84,21 @@ def figures(output, runs, rtts, profiles, thresholds):
         )
         plt.close(fig)
 
+    # Allocate one panel per network profile.
+    def profile_grid():
+        columns = min(2, len(profiles))
+        rows = math.ceil(len(profiles) / columns)
+        figure, panels = plt.subplots(rows, columns, figsize=(6 * columns, 4 * rows), squeeze=False)
+        for panel in panels.flat[len(profiles):]:
+            panel.remove()
+        return figure, panels
+
     for metric, label, line in (
         ("Q_ms", "Conditional run Q (ms)", None),
         ("S_pct", "On-time slots S (%)", None),
         ("U_pct", "Uncompleted slots U (%)", thresholds["max_uncompleted_pct"]),
     ):
-        fig, axes = plt.subplots(2, 2, figsize=(12, 8))
+        fig, axes = profile_grid()
         for ax, profile in zip(axes.flat, profiles):
             for m, mode in enumerate(modes):
                 group = data[
@@ -140,7 +149,7 @@ def figures(output, runs, rtts, profiles, thresholds):
             f"Run/session diagnostics; n={len(runs)}, Q NA={data.Q_ms.isna().sum()}; no pooled inference"
         )
         save(fig, grouping)
-    fig, axes = plt.subplots(2, 2, figsize=(12, 8))
+    fig, axes = profile_grid()
     for ax, profile in zip(axes.flat, profiles):
         for mode in modes:
             values = sorted(
@@ -174,7 +183,7 @@ def figures(output, runs, rtts, profiles, thresholds):
     for axis, key, unit, margin in (
         (
             axes[0],
-            "CI9875",
+            interval_key,
             "Median paired Q difference (ms)",
             thresholds["practical_ms"],
         ),
@@ -191,7 +200,7 @@ def figures(output, runs, rtts, profiles, thresholds):
                 axis.text(0, i, "unavailable", ha="center")
                 continue
             low, high = item["bounds"]
-            estimate = p["theta_ms"] if key == "CI9875" else item["estimate"]
+            estimate = p["theta_ms"] if key == interval_key else item["estimate"]
             axis.plot(estimate, i, "o", color="black")
             if math.isfinite(low) and math.isfinite(high):
                 axis.plot([low, high], [i, i], color="black")
@@ -206,12 +215,12 @@ def figures(output, runs, rtts, profiles, thresholds):
         axis.axvline(-margin, color="red", linestyle="--")
         axis.axvline(margin, color="red", linestyle="--")
         axis.set(
-            yticks=range(4),
+            yticks=range(len(profiles)),
             yticklabels=[f"{p['profile']} (n={p['n']})" for p in profiles],
             xlabel=unit,
         )
     fig.suptitle(
-        "98.75% intervals; WT-S minus WS; dashed practical/fullness thresholds"
+        f"{100 - 5 / len(profiles):g}% intervals; WT-S minus WS; dashed practical/fullness thresholds"
     )
     save(fig, "paired-effects")
     if "WT-D" in modes:
@@ -251,7 +260,7 @@ def figures(output, runs, rtts, profiles, thresholds):
                     axis.plot(interval["bounds"], [i, i], color="black")
                     axis.plot(interval["estimate"], i, "o", color="black")
             axis.set(
-                yticks=range(4),
+                yticks=range(len(profiles)),
                 yticklabels=[
                     f"{p['profile']} n={p.get('WT_D', {}).get('n', 0)}, Q NA={p.get('WT_D', {}).get('n_null_Q', 0)}"
                     for p in profiles

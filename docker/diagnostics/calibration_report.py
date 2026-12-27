@@ -5,10 +5,14 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "src/analysis"))
 
-from calibration_probe import collection_tag
+from calibration_probe import collection_tag, PORT, SATURATION_BYTES
+from runtime_config import config, runtime_root
 
-PROFILES = ("r20p0", "r20p1", "r80p0", "r80p1")
-PORT = 29543
+UDP_LENGTH = config("plan")["frame_bytes"] + 8
+PROFILES = {p["id"]: p for p in config("profiles")["profiles"]}
+SATURATION_PROFILES = {}
+for profile in PROFILES.values():
+    SATURATION_PROFILES.setdefault(profile["egress_loss_pct"], profile["id"])
 
 
 # Reject inputs that do not satisfy the condition.
@@ -48,8 +52,8 @@ def ingress(path, source, destination, tag):
             sport, dport, udp_length = struct.unpack_from("!HHH", udp)
             require(
                 PORT in (sport, dport)
-                and udp_length == 264
-                and length == 14 + (ip[0] & 15) * 4 + 264,
+                and udp_length == UDP_LENGTH
+                and length == 14 + (ip[0] & 15) * 4 + UDP_LENGTH,
                 "unexpected UDP flow or frame accounting",
             )
             identity, observed_tag = struct.unpack_from("!I8s", udp, 8)
@@ -122,7 +126,7 @@ def rate(directory, direction, loss):
     )
     require(
         (sent["last_ns"] - sent["first_ns"]) / 1e9 >= duration
-        and sent["frame_bytes"] == 1200,
+        and sent["frame_bytes"] == SATURATION_BYTES,
         "offered load coverage",
     )
     require(
@@ -141,8 +145,8 @@ def rate(directory, direction, loss):
 
 # Compute collection plan.
 def collection_plan():
-    from measurement.raw import read
-
+    plan = config("plan")
+    seed = plan["master_seed"]
     names = (
         ["baseline-before"]
         + [f"{p}-before" for p in PROFILES]
@@ -152,14 +156,14 @@ def collection_plan():
     )
     names += [
         f"saturation-{loss}-{direction}"
-        for loss in (0, 1)
+        for loss in SATURATION_PROFILES
         for direction in ("forward", "reverse")
     ]
     return dict(
-        method=read(Path("configs/plan.json"))["calibration"],
+        method=plan["calibration"],
         collections=[
             dict(
-                name=name, forward_seed=20261110 + 2 * i, reverse_seed=20261111 + 2 * i
+                name=name, forward_seed=seed + 2 * i + 2, reverse_seed=seed + 2 * i + 3
             )
             for i, name in enumerate(names)
         ],
@@ -235,7 +239,7 @@ def package(directory, review_path, env_path):
                 if row["direction"] == "forward":
                     row["probe"] = probe
                 egress.append(row)
-    for loss in (0, 1):
+    for loss in SATURATION_PROFILES:
         for direction in ("forward", "reverse"):
             path = directory / f"saturation-{loss}-{direction}"
             saturation.append(rate(path, direction, loss / 100))
@@ -274,14 +278,34 @@ if __name__ == "__main__":
     if sys.argv[1] == "plan":
         from measurement.raw import write
 
-        write(Path(sys.argv[2]) / "collection-plan.json", collection_plan())
+        directory = Path(sys.argv[2])
+        plan = collection_plan()
+        write(directory / "collection-plan.json", plan)
+        with (directory / "assignments.txt").open("x") as output:
+            for entry in plan["collections"]:
+                name = entry["name"]
+                profile = (
+                    SATURATION_PROFILES[int(name.split("-")[1])]
+                    if name.startswith("saturation-")
+                    else name.rsplit("-", 1)[0]
+                )
+                print(
+                    name,
+                    profile,
+                    entry["forward_seed"],
+                    entry["reverse_seed"],
+                    file=output,
+                )
     elif sys.argv[1] == "context":
         from admission.admission import sources
         from execution.series import context_snapshot
         from measurement.raw import write
 
         directory = Path(sys.argv[2])
-        write(directory / f"context-{sys.argv[3]}.json", context_snapshot(directory))
+        write(
+            directory / f"context-{sys.argv[3]}.json",
+            context_snapshot(directory, config_dir=runtime_root()),
+        )
         write(directory / f"sources-{sys.argv[3]}.json", sources())
     elif sys.argv[1] == "seal":
         from admission.admission import ref

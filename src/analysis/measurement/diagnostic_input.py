@@ -8,6 +8,7 @@ from reporting.inference import nearest_rank
 from measurement.raw import read, require, rows, validate_raw, write
 from measurement.resources import validate_resources
 from execution.schedule import make_schedule
+from runtime_config import config
 
 
 # Compute generator run.
@@ -110,6 +111,8 @@ def observations(gate, evidence, environment, hashes):
         len(evidence) == (1 if gate == "timer" else 2),
         "wrong number of diagnostic schedules",
     )
+    limits = config("thresholds")
+    expected_frequencies = (limits["frequency_hz"], limits["reserve_hz"])
     frequencies = set()
     for binding in evidence:
         schedule_path = checked(binding)
@@ -130,7 +133,7 @@ def observations(gate, evidence, environment, hashes):
             directory.name,
             blocks=1,
             sessions=1,
-            datagrams=gate == "generator",
+            datagrams=gate == "generator" and config("plan")["include_wt_d"],
             baseline=True,
         )
         if gate == "timer":
@@ -138,7 +141,7 @@ def observations(gate, evidence, environment, hashes):
         else:
             frequency = schedule["generator_hz"]
             require(
-                frequency in (20, 100) and frequency not in frequencies,
+                frequency in expected_frequencies and frequency not in frequencies,
                 "both generator frequencies required",
             )
             frequencies.add(frequency)
@@ -169,7 +172,7 @@ def observations(gate, evidence, environment, hashes):
                     count=len(delta),
                     monotonic=bool(np.all(delta >= 0)),
                     step_ms=float(min(positive)) if len(positive) else None,
-                    p99_overhead_ms=float(np.sort(delta)[98999]),
+                    p99_overhead_ms=float(nearest_rank(delta, 0.99)),
                 )
                 extra["clock_samples_ms"] = samples
             else:

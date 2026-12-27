@@ -27,6 +27,10 @@ class ExploratoryAdmissionTests(unittest.TestCase):
         self.addCleanup(self.work.cleanup)
         self.directory = Path("results/main/fixed-main")
         self.directory.mkdir(parents=True)
+        root = self.directory / "config"
+        source = CONFIGS / "benchmark.yaml"
+        compile_config(load(source), root)
+        (root / "benchmark.yaml").write_bytes(source.read_bytes())
         self.schedule = make_schedule("main", self.directory.name, 20, 4, True)
         write(self.directory / "schedule.json", self.schedule)
         write(self.directory / "frozen-schedule.json", self.schedule)
@@ -39,16 +43,10 @@ class ExploratoryAdmissionTests(unittest.TestCase):
             ),
         )
         write(
-            self.directory / "policy.md",
-            dict(
-                historical=dict(calibration="failed", generator="failed", aa="partial")
-            ),
-        )
-        write(
             self.directory / "policy.json",
             dict(
                 execution_policy=exploratory.VERSION,
-                document=ref(self.directory / "policy.md"),
+                document=ref(root / "policy.json"),
             ),
         )
         write(self.directory / "env.json", {})
@@ -62,7 +60,8 @@ class ExploratoryAdmissionTests(unittest.TestCase):
             source_hashes={"actual.py": "actual-sha"},
             schedule=ref(self.directory / "frozen-schedule.json"),
             policy=ref(self.directory / "policy.json"),
-            limits=exploratory.LIMITS,
+            limits=exploratory.settings(self.directory, root)[1],
+            config_hashes=exploratory.config_hashes(root),
             environment=ref(self.directory / "env.json"),
             history=history,
             unperformed=["monitoring", "pilot", "power", "reproduction"],
@@ -114,15 +113,7 @@ class ExploratoryAdmissionTests(unittest.TestCase):
     # Check prepare without historical results.
     def test_prepare_without_historical_results(self):
         directory = Path("results/main/clean-main")
-        policy = Path("configs/policies/exploratory.json")
-        policy.parent.mkdir(parents=True)
-        write(
-            policy,
-            dict(
-                execution_policy=exploratory.VERSION,
-                historical=dict(calibration="failed", generator="failed", aa="partial"),
-            ),
-        )
+        policy = self.directory / "config/policy.json"
         leaf = Path("build/tls/server/good/cert.pem")
         leaf.parent.mkdir(parents=True)
         leaf.write_text("actual-leaf")

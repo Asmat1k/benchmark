@@ -66,6 +66,8 @@ class PacingTest(unittest.TestCase):
         output = io.StringIO()
         # Supply the inline callback for this operation.
         with (
+            patch("os.sched_getaffinity", return_value={0}, create=True),
+            patch("os.sched_setaffinity", create=True),
             patch.object(probe.socket, "socket", return_value=clock),
             patch.object(probe.time, "monotonic_ns", side_effect=lambda: clock.now),
             patch.object(probe.time, "monotonic", side_effect=lambda: clock.now / 1e9),
@@ -130,8 +132,8 @@ class PacingTest(unittest.TestCase):
     def test_echo_pins_lowest_allowed_cpu_before_timeline(self):
         clock = EchoClock()
         with (
-            patch("os.sched_getaffinity", return_value={3, 7}) as allowed,
-            patch("os.sched_setaffinity") as pin,
+            patch("os.sched_getaffinity", return_value={3, 7}, create=True) as allowed,
+            patch("os.sched_setaffinity", create=True) as pin,
             patch.object(probe.socket, "socket", return_value=clock),
             patch.object(
                 probe.time,
@@ -148,8 +150,8 @@ class PacingTest(unittest.TestCase):
     def test_saturation_retains_cpu_affinity(self):
         clock = EchoClock()
         with (
-            patch("os.sched_getaffinity") as allowed,
-            patch("os.sched_setaffinity") as pin,
+            patch("os.sched_getaffinity", create=True) as allowed,
+            patch("os.sched_setaffinity", create=True) as pin,
             patch.object(probe.socket, "socket", return_value=clock),
             patch("builtins.open", return_value=io.StringIO("1.0 0.0")),
             patch.object(

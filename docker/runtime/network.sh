@@ -44,27 +44,33 @@ profile)
   if [ "$2" = baseline ]; then
     delay=0
     loss=0
+    jitter=0
+    correlation=0
   else
     delay=$(jq -er --arg id "$2" '.profiles[] | select(.id==$id) | .egress_delay_ms' /profiles.json)
     loss=$(jq -er --arg id "$2" '.profiles[] | select(.id==$id) | .egress_loss_pct' /profiles.json)
+    jitter=$(jq -er .jitter_ms /profiles.json)
+    correlation=$(jq -er .correlation_pct /profiles.json)
   fi
   rate=$(jq -er .rate_mbit_s /profiles.json)
   limit=$(jq -er .limit_packets /profiles.json)
-  jq -e '.jitter_ms==0 and .correlation_pct==0' /profiles.json >/dev/null
   test "$3" != "$4"
   for addr in 172.28.20.2 172.28.10.2; do
     iface=$(device "$addr")
     seed=$3
     if test "$addr" = 172.28.10.2; then seed=$4; fi
-    tc qdisc replace dev "$iface" root netem limit "$limit" delay "${delay}ms" loss random "${loss}%" rate "${rate}mbit" seed "$seed"
+    tc qdisc replace dev "$iface" root netem limit "$limit" delay "${delay}ms" "${jitter}ms" "${correlation}%" loss random "${loss}%" rate "${rate}mbit" seed "$seed"
     sh /usr/local/bin/check-seed "$iface" "$seed"
     readback=$(tc -s -j qdisc show dev "$iface")
     printf '%s %s\n' "$addr" "$readback"
-    echo "$readback" | jq -e --argjson delay "$delay" --argjson loss "$loss" --argjson rate "$rate" --argjson limit "$limit" '
+    echo "$readback" | jq -e --argjson delay "$delay" --argjson loss "$loss" --argjson rate "$rate" --argjson limit "$limit" \
+        --argjson jitter "$jitter" --argjson correlation "$correlation" '
+          # Allow one unit of tc JSON precision.
+          def matches($expected): (((. // 0) - $expected) | fabs) <= 0.000001;
           any(.[]; .kind=="netem" and .root and (.options |
-            .limit==$limit and (.delay.delay // 0)==$delay/1000 and
-            (.delay.jitter // 0)==0 and (.delay.correlation // 0)==0 and
-            (."loss-random".loss // 0)==$loss/100 and (."loss-random".correlation // 0)==0 and
+            .limit==$limit and (.delay.delay | matches($delay/1000)) and
+            (.delay.jitter | matches($jitter/1000)) and (.delay.correlation | matches($correlation/100)) and
+            (."loss-random".loss | matches($loss/100)) and (."loss-random".correlation // 0)==0 and
             .rate.rate==$rate*125000))
         ' >/dev/null
   done

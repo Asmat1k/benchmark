@@ -624,8 +624,6 @@ def compute_outcomes(directory, output):
             archived_sources == read(directory / "admission.json")["source_hashes"],
             "archived source changed",
         )
-        if root == ROOT / "configs":
-            root = archive / "configs"
     config = documents(root)
     planned = (
         3

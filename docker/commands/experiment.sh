@@ -13,21 +13,23 @@ test -n "${SERIES_TLS_DIR:-}" || {
   echo 'Persistent SERIES_TLS_DIR required' >&2
   exit 2
 }
-if [ -n "${CONFIG:-}" ]; then
+if [ -n "${CONFIG:-}" ] && [ -d "$series_dir/config" ]; then
   cmp "$CONFIG" "$series_dir/config/benchmark.yaml" || {
     echo 'CONFIG differs from the prepared series. Prepare a new series first.' >&2
     exit 2
   }
 fi
 if python3 -c 'import json,sys;sys.exit(json.load(open(sys.argv[1])).get("execution_policy") != "exploratory-browser-study-v2")' "$series_dir/admission.json"; then
+  export BENCH_CONFIG_DIR="$series_dir/config"
   exec python3 -m execution.execution run "$series_dir"
 fi
+. docker/lib/config.sh
 sh docker/lib/release-state.sh
 controller_work=$(mktemp -d "${TMPDIR:-/tmp}/wswt-controller.XXXXXXXX")
 mkfifo "$controller_work/input"
 BENCH_CONTROLLER_RESPONSE="$controller_work/output"
 export BENCH_CONTROLLER_RESPONSE
-docker run --rm -i --network none -e PYTHONDONTWRITEBYTECODE=1 -v "$PWD:/bench" -v "$PWD:$PWD" -w /bench wswt-bench-analyzer:dev python -B -m execution.controller "$series_dir" <"$controller_work/input" >"$BENCH_CONTROLLER_RESPONSE" &
+docker run --rm -i -e BENCH_CONFIG_DIR --network none -e PYTHONDONTWRITEBYTECODE=1 -v "$PWD:/bench" -v "$PWD:$PWD" -w /bench wswt-bench-analyzer:dev python -B -m execution.controller "$series_dir" <"$controller_work/input" >"$BENCH_CONTROLLER_RESPONSE" &
 BENCH_CONTROLLER_PID=$!
 export BENCH_CONTROLLER_PID
 exec 8>"$controller_work/input"

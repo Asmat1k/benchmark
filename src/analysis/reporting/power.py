@@ -3,35 +3,41 @@ from scipy.stats import binom
 
 from admission.acceptance import exact_binomial
 from measurement.raw import require
-from execution.schedule import PROFILES, seeds
+from execution.schedule import PLAN, PROFILES, seeds
+from runtime_config import config
 
 
 # Compute simulate.
-def simulate(pilot, identity, replicates=10000, candidates=(20, 30, 40, 60)):
-    require(set(pilot) == set(PROFILES) and replicates == 10000, "power protocol")
-    require(tuple(candidates) == (20, 30, 40, 60), "fixed candidate sizes")
+def simulate(pilot, identity):
+    require(set(pilot) == set(PROFILES), "power protocol")
+    replicates = PLAN["bootstrap_replicates"]
+    candidates = sorted({*PLAN["power_candidates"], PLAN["preliminary_blocks_per_profile"]})
+    adjusted_alpha = 0.05 / len(PROFILES)
+    practical_ms = config("thresholds")["practical_ms"]
+    shifts = (0, -practical_ms, practical_ms)
     residuals = []
     for profile in PROFILES:
         values = np.asarray(pilot[profile], dtype=float)
         require(
-            len(values) >= 5 and np.isfinite(values).all(),
-            "pilot requires >=5 complete blocks per profile",
+            len(values) >= PLAN["pilot_min_blocks_per_profile"] and np.isfinite(values).all(),
+            "pilot requires complete blocks per profile",
         )
         residuals.append(values - np.median(values))
     results = []
-    for n in candidates:
-        for shift in (0, -5, 5):
+    for candidate in candidates:
+        n = int(candidate)
+        for shift in shifts:
             for scenario in ("iid", "ties", "dependence", "rare_failures"):
                 rng = seeds(
                     "pilot",
                     identity,
                     7,
                     n,
-                    (0, -5, 5).index(shift),
+                    shifts.index(shift),
                     ("iid", "ties", "dependence", "rare_failures").index(scenario),
                 )
                 state = rng.bit_generator.state
-                arrays, widths, interval_diagnostics = [], [], []
+                arrays, interval_diagnostics = [], []
                 for values in residuals:
                     indices = rng.integers(
                         0,
@@ -66,7 +72,7 @@ def simulate(pilot, identity, replicates=10000, candidates=(20, 30, 40, 60)):
                     )
                     ordered = np.sort(sample, axis=1)
                     diagnostics = {}
-                    for alpha in (0.05, 0.0125):
+                    for alpha in dict.fromkeys((0.05, adjusted_alpha)):
                         k = max(
                             k
                             for k in range((n + 1) // 2 + 1)
@@ -81,7 +87,7 @@ def simulate(pilot, identity, replicates=10000, candidates=(20, 30, 40, 60)):
                             ranks=[k, n - k + 1],
                             width_quantiles=np.quantile(
                                 span, [0.025, 0.5, 0.975]
-                            ).tolist(),
+                            ).tolist() if k else [None] * 3,
                             coverage=float(
                                 np.mean(
                                     (ordered[:, k - 1] <= shift)
@@ -92,12 +98,11 @@ def simulate(pilot, identity, replicates=10000, candidates=(20, 30, 40, 60)):
                             else 1.0,
                         )
                     interval_diagnostics.append(diagnostics)
-                    widths.append(diagnostics["0.9875"]["width_quantiles"])
                 raw = np.stack(arrays, axis=1)
                 order = np.argsort(raw, axis=1, kind="stable")
                 sorted_p = np.take_along_axis(raw, order, axis=1)
                 adjusted = np.minimum(
-                    1, np.maximum.accumulate(sorted_p * np.array([4, 3, 2, 1]), axis=1)
+                    1, np.maximum.accumulate(sorted_p * np.arange(len(PROFILES), 0, -1), axis=1)
                 )
                 rejected = np.empty_like(adjusted, dtype=bool)
                 np.put_along_axis(rejected, order, adjusted < 0.05, axis=1)
@@ -122,7 +127,7 @@ def simulate(pilot, identity, replicates=10000, candidates=(20, 30, 40, 60)):
                 )
     return dict(
         status="passed",
-        method="centered paired-block pilot residual resampling; independent profiles; sign full n + Holm4",
+        method=f"centered paired-block pilot residual resampling; independent profiles; sign full n + Holm{len(PROFILES)}",
         limitations=[
             "small pilot cannot establish 80% power",
             "sensitivity models are assumptions, not estimated mechanisms",

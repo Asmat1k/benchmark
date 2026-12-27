@@ -11,21 +11,21 @@ from execution.schedule import make_schedule
 from series_config import check_compiled, config_hashes, config_root
 
 VERSION = "exploratory-browser-study-v2"
-LIMITS = dict(
-    run_timeout_seconds=360, cleanup_timeout_seconds=30, series_budget_seconds=54000
-)
-POLICY = Path("configs/policies/exploratory.json")
+LIMIT_KEYS = ("run_timeout_seconds", "cleanup_timeout_seconds", "series_budget_seconds")
 HISTORY = ("calibration", "generator", "aa")
+
+
+# Bind the series YAML separately from the mutable working copy.
+def series_sources():
+    return {path: sha for path, sha in sources().items() if path != "configs/benchmark.yaml"}
 
 
 # Derive the same assignments and execution limits for preparation and verification.
 def settings(directory, root):
-    if root.name != "config":
-        return POLICY, LIMITS, make_schedule("main", directory.name, 20, 4, True)
     policy = root / "policy.json"
     definition = read(policy)
     design = definition["design"]
-    limits = {key: definition["limits"][key] for key in LIMITS}
+    limits = {key: definition["limits"][key] for key in LIMIT_KEYS}
     schedule = make_schedule(
         "main",
         directory.name,
@@ -49,19 +49,15 @@ def validate(directory, kind="real", initial=False):
         "exploratory admission scope",
     )
     require(not (directory / "SYNTHETIC.json").exists(), "synthetic main forbidden")
-    require(value["source_hashes"] == sources(), "exploratory source changed")
+    require(value["source_hashes"] == series_sources(), "exploratory source changed")
     policy = read(checked(value["policy"]))
     require(policy["execution_policy"] == VERSION, "exploratory policy binding")
     definition = read(checked(policy["document"]))
     root = config_root(directory)
     expected_policy, limits, expected_schedule = settings(directory, root)
-    if "config_hashes" in value:
-        require(
-            definition == read(expected_policy),
-            "policy differs from series configuration",
-        )
-        if initial:
-            check_compiled(root)
+    require("config_hashes" in value and definition == read(expected_policy), "policy differs from series configuration")
+    if initial:
+        check_compiled(root)
     require(value["limits"] == limits, "exploratory execution bounds changed")
     schedule = read(directory / "schedule.json")
     require(
@@ -139,7 +135,7 @@ def prepare(directory, environment_path, tls):
     )
     require(not directory.exists(), "immutable exploratory series already exists")
     root = config_root(environment_path.parent)
-    custom = root == environment_path.parent / "config"
+    check_compiled(root)
     policy, limits, schedule = settings(directory, root)
     environment = current_environment(environment_path, root)
     leaf = tls / "server/good/cert.pem"
@@ -149,8 +145,7 @@ def prepare(directory, environment_path, tls):
     directory.mkdir(parents=True)
     snapshot = directory / "snapshot"
     snapshot.mkdir()
-    if custom:
-        shutil.copytree(root, directory / "config")
+    shutil.copytree(root, directory / "config")
     write(directory / "schedule.json", schedule)
     write(snapshot / "schedule.json", schedule)
     write(
@@ -165,7 +160,7 @@ def prepare(directory, environment_path, tls):
             execution_policy=VERSION, document=ref(snapshot / "policy-definition.json")
         ),
     )
-    inventory = sources()
+    inventory = series_sources()
     for name in inventory:
         destination = snapshot / "source" / name
         destination.parent.mkdir(parents=True, exist_ok=True)
@@ -188,8 +183,7 @@ def prepare(directory, environment_path, tls):
         leaf_pem=str(leaf),
         series_end_utc=end,
     )
-    if custom:
-        value["config_hashes"] = config_hashes(directory / "config")
+    value["config_hashes"] = config_hashes(directory / "config")
     write(directory / "admission.json", value)
     validate(directory, initial=True)
     return directory

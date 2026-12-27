@@ -1,4 +1,5 @@
 set -eu
+. docker/lib/config.sh
 out="$PWD/results/verify/readiness/sender-scheduling-preflight/selftest.$(date -u +%Y%m%dT%H%M%S)"
 mkdir -p "$out"
 token="sender-selftest-$$"
@@ -11,7 +12,7 @@ cleanup() {
 }
 trap cleanup EXIT
 trap 'exit 130' INT TERM
-docker run -d --rm --name "$name" --network none --cap-drop ALL -v "$PWD/docker/diagnostics:/diagnostic:ro" wswt-bench-analyzer:dev sleep 90 >/dev/null
+docker run -d --rm --name "$name" --network none --cap-drop ALL -v "$PWD/docker/diagnostics:/diagnostic:ro" -v "$PWD/$BENCH_CONFIG_DIR:/config:ro" -e BENCH_CONFIG_DIR=/config wswt-bench-analyzer:dev sleep 90 >/dev/null
 docker exec "$name" python -B /diagnostic/sender_diagnostic_resources.py 60 /tmp/resources-ready /tmp/resources-stop >"$out/resources.jsonl" &
 sampler=$!
 for attempt in $(seq 1 100); do

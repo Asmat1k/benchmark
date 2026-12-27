@@ -4,6 +4,7 @@ import subprocess
 import sys
 from pathlib import Path
 
+from runtime_config import runtime_root
 from series_config import config_root, documents
 from measurement.raw import binding_digest, read, require, write
 
@@ -93,7 +94,7 @@ def context_snapshot(
         host=(partial / "host.txt").read_text(),
         vm=read(partial / "vm.json"),
         leaf=(partial / "leaf.pem").read_text(),
-        config=documents(config_dir or Path("configs")),
+        config=documents(config_dir or runtime_root()),
         services=sorted(
             [
                 dict(

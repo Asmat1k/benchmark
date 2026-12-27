@@ -1,5 +1,6 @@
 import argparse
 import json
+import math
 import shutil
 import tempfile
 from datetime import datetime, timedelta
@@ -7,6 +8,7 @@ from pathlib import Path
 
 from measurement.raw import digest, read, rows, write
 from execution.schedule import PROFILES, make_schedule
+from runtime_config import config as active_config
 
 from tests.support import create_template
 
@@ -83,7 +85,7 @@ def _make_fixture(directory, blocks, datagrams, schedule, execution_order, sourc
     )
     template = source / "raw/b0-a0-m0"
     config = {
-        name: read(Path("configs") / f"{name}.json")
+        name: active_config(name)
         for name in ("plan", "thresholds", "profiles")
     }
     context = read(source / "context.json")
@@ -105,7 +107,17 @@ def _make_fixture(directory, blocks, datagrams, schedule, execution_order, sourc
     start = datetime.fromisoformat(
         read(template / "manifest.json")["started_utc"].replace("Z", "+00:00")
     )
-    warmup, measurement = (1, 3) if schedule["series"] == "smoke" else (200, 1200)
+    traffic = config["plan"]
+    thresholds = config["thresholds"]
+    warmup, measurement = (
+        (1, 3) if schedule["series"] == "smoke"
+        else (traffic["warmup_slots"], traffic["measurement_slots"])
+    )
+    duration_seconds = math.ceil(
+        ((warmup + measurement) * traffic["interval_ms"]
+         + thresholds["horizon_ms"] + traffic["min_pause_ms"]) / 1000
+    )
+    duration_seconds = max(2, duration_seconds)
     for run in schedule["runs"]:
         if (
             next(
@@ -129,10 +141,10 @@ def _make_fixture(directory, blocks, datagrams, schedule, execution_order, sourc
             series_id=schedule["series_id"],
             schedule_sha256=digest(folder / "schedule.json"),
         )
-        moment = start + timedelta(seconds=90 * execution_order.index(run["run_id"]))
+        moment = start + timedelta(seconds=(duration_seconds + 10) * execution_order.index(run["run_id"]))
         manifest.update(
             started_utc=moment.isoformat().replace("+00:00", "Z"),
-            ended_utc=(moment + timedelta(seconds=80))
+            ended_utc=(moment + timedelta(seconds=duration_seconds))
             .isoformat()
             .replace("+00:00", "Z"),
         )
@@ -144,6 +156,11 @@ def _make_fixture(directory, blocks, datagrams, schedule, execution_order, sourc
             mode=run["mode"],
             warmup_slots=warmup,
             measurement_slots=measurement,
+            frame_bytes=traffic["frame_bytes"],
+            interval_ms=traffic["interval_ms"],
+            queue_limit_bytes=traffic["queue_limit_bytes"],
+            deadline_ms=thresholds["deadline_ms"],
+            horizon_ms=thresholds["horizon_ms"],
         )
         write(folder / "run.json", spec)
         profile_index = PROFILES.index(run["profile"])
@@ -157,7 +174,7 @@ def _make_fixture(directory, blocks, datagrams, schedule, execution_order, sourc
         for index in range(warmup + measurement):
             phase = int(index >= warmup)
             seq = index - warmup * phase
-            plan = 1000 + index * 50
+            plan = 1000 + index * spec["interval_ms"]
             lost = (
                 phase == 1
                 and run["mode"] == "WT-S"
@@ -176,10 +193,13 @@ def _make_fixture(directory, blocks, datagrams, schedule, execution_order, sourc
                 api_return_ms=plan,
                 write_fulfilled_ms=None,
                 first_correct_echo_ms=None if lost else plan + latency,
-                echo_bytes=None if lost else 256,
-                completed_by_horizon=not lost,
-                ontime=not lost,
-                terminal_reason="horizon" if lost else "ontime",
+                bytes=spec["frame_bytes"],
+                echo_bytes=None if lost else spec["frame_bytes"],
+                completed_by_horizon=not lost and latency <= spec["horizon_ms"],
+                ontime=not lost and latency <= spec["deadline_ms"],
+                terminal_reason="horizon" if lost else "ontime"
+                if latency <= spec["deadline_ms"] else "late_before_horizon"
+                if latency <= spec["horizon_ms"] else "late_after_horizon",
             )
             slots.append(slot)
             identity = {k: slot[k] for k in ("nonce", "seq", "phase")}
@@ -202,6 +222,8 @@ def _make_fixture(directory, blocks, datagrams, schedule, execution_order, sourc
                 event("phase_transition", plan)
             if not lost:
                 event("first_correct_echo", plan + latency)
+                if not slot["ontime"]:
+                    event(slot["terminal_reason"], plan + latency)
         for name, records in (("warmup", slots[:warmup]), ("slots", slots[warmup:])):
             (folder / f"{name}.jsonl").write_text(
                 "".join(json.dumps(r) + "\n" for r in records)
@@ -248,13 +270,13 @@ def _make_fixture(directory, blocks, datagrams, schedule, execution_order, sourc
                     end_usec=(i + 1) * 1000000,
                     interval_usec=1000000,
                 )
-                for i in range(80)
+                for i in range(duration_seconds)
             )
         (folder / "resources.jsonl").write_text(
             "".join(json.dumps(r) + "\n" for r in samples)
         )
         write(
-            folder / "resource-window.json", dict(start_usec=1000000, end_usec=80000000)
+            folder / "resource-window.json", dict(start_usec=1000000, end_usec=duration_seconds * 1000000)
         )
         check = read(folder / "checks.json")
         check["checks"][0].update(expected=measurement, actual=measurement)
@@ -269,7 +291,9 @@ def _make_fixture(directory, blocks, datagrams, schedule, execution_order, sourc
                         "forward_seed" if q["dev"] == "to_server" else "reverse_seed"
                     ]
                     option["delay"] = dict(
-                        delay=profile["egress_delay_ms"] / 1000, jitter=0, correlation=0
+                        delay=profile["egress_delay_ms"] / 1000,
+                        jitter=config["profiles"]["jitter_ms"] / 1000,
+                        correlation=config["profiles"]["correlation_pct"] / 100,
                     )
                     option["loss-random"] = dict(loss=profile["egress_loss_pct"] / 100)
             write(folder / f"network_{when}.json", network)

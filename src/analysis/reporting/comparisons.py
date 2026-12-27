@@ -222,7 +222,8 @@ def extend(series, output):
         copy_report(source, stage)
         deadline = data.get("deadline_ms")
         if deadline is None:
-            deadline = read(Path("configs/thresholds.json"))["deadline_ms"]
+            from runtime_config import config
+            deadline = config("thresholds")["deadline_ms"]
         figures(stage, data["runs"], packets, deadline)
         append_report(stage, deadline)
         (stage / "comparison-provenance.json").write_text(json.dumps(dict(

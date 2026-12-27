@@ -11,10 +11,10 @@ from pathlib import Path
 import numpy as np
 from jsonschema import Draft202012Validator
 
-from reporting.inference import bootstrap, decisions, holm4, rank_interval, sign_test
+from reporting.inference import bootstrap, decisions, holm, rank_interval, sign_test
 from measurement.metrics import descriptive, run_metrics
 from measurement.raw import ROOT, digest, read, require, rows, validate_raw, write
-from execution.schedule import PROFILES, block_runs, seeds
+from execution.schedule import DEFAULT_SEED, PROFILES, block_runs, seeds
 from execution.series import measurement_lock
 
 AUDIT_FIELDS = (
@@ -136,7 +136,7 @@ def validate_series(directory, design="comparison"):
         set(schedule)
         == {"schema_version", "series", "series_id", "master_seed", "blocks", "runs"}
         and schedule["schema_version"] == 1
-        and schedule["master_seed"] == 20261108,
+        and schedule["master_seed"] == DEFAULT_SEED,
         "schedule version/master seed",
     )
     Draft202012Validator(read(ROOT / "configs/schemas/ledger.schema.json")).validate(
@@ -452,6 +452,8 @@ def compute(directory, output):
             )
         )
     profiles, index_files, summaries = [], {}, []
+    alpha = 0.05 / len(PROFILES)
+    interval_key = "CI9875" if len(PROFILES) == 4 else "CI_adjusted"
     for j, profile in enumerate(PROFILES):
         members = [p for p in pairs if p["profile"] == profile]
         n = len(members)
@@ -467,8 +469,8 @@ def compute(directory, output):
             if available
             else dict(n=n, p_raw=1.0, placeholder=True),
             CI95=rank_interval(effect) if available else None,
-            CI9875=rank_interval(effect, 0.0125) if available else None,
         )
+        result[interval_key] = rank_interval(effect, alpha) if available else None
         if n:
             rng = seeds(schedule["series"], schedule["series_id"], 6, j)
             state = rng.bit_generator.state
@@ -486,7 +488,7 @@ def compute(directory, output):
                 profile_index=j,
                 blocks=[p["attempt_id"] for p in members],
             )
-            result["fullness"] = bootstrap([p["delta_S_pp"] for p in members], indices)
+            result["fullness"] = bootstrap([p["delta_S_pp"] for p in members], indices, 1 - alpha)
             datagrams = {
                 r["attempt_id"]: r
                 for r in runs
@@ -522,7 +524,7 @@ def compute(directory, output):
                 )
         profiles.append(result)
     for result, adjusted in zip(
-        profiles, holm4([p["sign"]["p_raw"] for p in profiles])
+        profiles, holm([p["sign"]["p_raw"] for p in profiles])
     ):
         result["sign"]["p_Holm"] = adjusted
         members = [
@@ -536,7 +538,7 @@ def compute(directory, output):
         )
         result.update(
             decisions(
-                result["CI9875"]["bounds"] if result["latency_available"] else None,
+                result[interval_key]["bounds"] if result["latency_available"] else None,
                 result["fullness"]["bounds"] if result["fullness"] else None,
                 adjusted,
                 result["latency_available"],
@@ -600,8 +602,10 @@ def compute(directory, output):
                 p_Holm=p["sign"]["p_Holm"],
                 CI95_low_ms=p["CI95"]["bounds"][0] if p["CI95"] else None,
                 CI95_high_ms=p["CI95"]["bounds"][1] if p["CI95"] else None,
-                CI9875_low_ms=p["CI9875"]["bounds"][0] if p["CI9875"] else None,
-                CI9875_high_ms=p["CI9875"]["bounds"][1] if p["CI9875"] else None,
+                **{
+                    f"{interval_key}_{side}_ms": p[interval_key]["bounds"][i] if p[interval_key] else None
+                    for i, side in enumerate(("low", "high"))
+                },
                 mean_delta_S_pp=p["fullness"]["estimate"] if p["fullness"] else None,
                 delta_S_low_pp=p["fullness"]["bounds"][0] if p["fullness"] else None,
                 delta_S_high_pp=p["fullness"]["bounds"][1] if p["fullness"] else None,
@@ -638,7 +642,7 @@ def compute(directory, output):
     write(output / "analysis.json", json_numbers(report))
     from reporting.plots import figures
 
-    figures(output, runs, rtt_records, profiles, thresholds)
+    figures(output, runs, rtt_records, profiles, thresholds, interval_key)
 
 
 # Compute analyze.

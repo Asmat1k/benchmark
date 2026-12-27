@@ -37,11 +37,25 @@ from admission.admission import (
 from admission.collection import PRIMARY_IDS, environment, imported
 from execution.experiments import completed_series, report
 from reporting.power import simulate
+from runtime_config import config
 from measurement.raw import digest, read, write
 from execution.schedule import PROFILES, block_runs, make_schedule
 
 
 class AcceptanceTests(unittest.TestCase):
+    # Keep short series independent of the full control sample size.
+    def test_short_control_schedule(self):
+        from unittest.mock import patch
+
+        plan = dict(preliminary_blocks_per_profile=3, sessions=1)
+        with patch("admission.acceptance.config", return_value=plan):
+            schedule = paired_schedule("aa", "short")
+            self.assertEqual(len(schedule["blocks"]), 5 * len(PROFILES) * 2)
+            with self.assertRaisesRegex(ValueError, "fixed control sample"):
+                paired_schedule("aa", "short", blocks=3)
+            smoke = paired_schedule("aa", "short", blocks=1, smoke=True)
+            self.assertEqual(len(smoke["blocks"]), len(PROFILES) * 2)
+
     # Prepare the test state.
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -428,7 +442,7 @@ class AcceptanceTests(unittest.TestCase):
         row["n"] = 6
         with self.assertRaisesRegex(ValueError, "block counts"):
             compare()
-        with self.assertRaisesRegex(ValueError, "four-profile"):
+        with self.assertRaisesRegex(ValueError, "profile membership"):
             compare_reproduction_profiles([], [], frozen)
 
     # Check frozen schedule survives replacements and rejects aliases.
@@ -836,7 +850,7 @@ class AcceptanceTests(unittest.TestCase):
     def verification_fixture(self):
         context = read(self.environment_template() / "context.json")
         context["config"] = {
-            name: read(Path("configs") / f"{name}.json")
+            name: config(name)
             for name in ("plan", "thresholds", "profiles")
         }
         write(self.env, context)

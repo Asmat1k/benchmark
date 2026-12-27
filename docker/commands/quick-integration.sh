@@ -1,8 +1,12 @@
 set -eu
 . docker/lib/quick-browser.sh
 
-start_browser r80p1
-for transport in WS WT-S WT-D; do
+selection=$(quick_browser_analysis --prepare)
+set -- $selection
+start_browser "$1"
+browser_timeout=$2
+shift 2
+for transport do
   measure_browser "$transport"
 done
 report_browser

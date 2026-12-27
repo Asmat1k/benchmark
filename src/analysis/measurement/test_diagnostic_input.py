@@ -4,6 +4,7 @@ import unittest
 from pathlib import Path
 
 from admission.acceptance import generator_gate
+from runtime_config import config
 from measurement.diagnostic_input import diagnostic_raw, generator_run
 from measurement.raw import diagnostic_interval, digest, read, write
 
@@ -36,12 +37,11 @@ class DiagnosticInputTests(unittest.TestCase):
             run = schedule["runs"][0]
             folder = directory / "raw" / run["run_id"]
             context = read(folder / "context.json")
-            context["bindings"].pop("docs/protocol.md", None)
             context["bindings"]["configs/contracts/protocol.json"] = digest(
                 Path("configs/contracts/protocol.json")
             )
             context["config"] = {
-                name: read(Path("configs") / f"{name}.json")
+                name: config(name)
                 for name in ("plan", "thresholds", "profiles")
             }
             write(folder / "config.json", context["config"])

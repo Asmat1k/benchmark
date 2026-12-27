@@ -31,6 +31,7 @@ from reporting.inference import (
     sign_test,
 )
 from measurement.metrics import run_metrics
+from runtime_config import config
 from measurement.raw import digest, read, rows, validate_raw, write
 from reporting.synthetic import make_fixture, rehash
 from execution.replace import replace
@@ -38,7 +39,7 @@ from execution.violation import diagnose
 from execution.schedule import make_schedule
 
 REFERENCE = read(Path(__file__).resolve().parents[1] / "tests/fixtures/references.json")
-THRESHOLDS = read(Path("configs/thresholds.json"))
+THRESHOLDS = config("thresholds")
 
 
 class StatisticalTests(unittest.TestCase):

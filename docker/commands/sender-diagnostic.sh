@@ -1,10 +1,13 @@
 set -eu
 PYTHONPATH="$PWD/src/analysis${PYTHONPATH:+:$PYTHONPATH}"
 export PYTHONPATH
-sample_count=18
+. docker/lib/config.sh
+diagnostic_seconds=$(sender_probe_seconds)
+reserve_hz=${BENCH_FREQUENCIES##* }
+sample_count=$((diagnostic_seconds + 3))
 case "${1:-trace}" in
 trace)
-  collections='baseline-before r80p0-response baseline-repeat'
+  collections="baseline-before $BENCH_RESPONSE_PROFILE-response baseline-repeat"
   probe_script=sender_diagnostic_probe.py
   ;;
 control)
@@ -14,14 +17,13 @@ control)
 qualification)
   collections="baseline-q1 baseline-q2 baseline-q3"
   probe_script=sender_qualification_probe.py
-  sample_count=105
+  sample_count=$(((BENCH_PROBE_SLOTS + reserve_hz - 1) / reserve_hz + 5))
   ;;
 *) exit 2 ;;
 esac
 : "${SERIES_TLS_DIR:?set to the admitted certificate directory}"
 test -f "$SERIES_TLS_DIR/server/good/cert.pem"
 export BENCH_TLS_DIR="$SERIES_TLS_DIR"
-. docker/lib/config.sh
 mkdir -p results/verify/diagnostic
 run_dir=$(mktemp -d results/verify/diagnostic/sender-diagnostic.XXXXXXXX)
 project="wswt-$(basename "$run_dir" | tr '[:upper:].' '[:lower:]-')"
@@ -29,7 +31,7 @@ project="wswt-$(basename "$run_dir" | tr '[:upper:].' '[:lower:]-')"
 compose() { docker compose -p "$project" "$@"; }
 work=$(mktemp -d)
 # Run the analyzer container.
-analyze() { docker run --rm --network none -v "$PWD:/bench" -w /bench wswt-bench-analyzer:dev python -B "$@"; }
+analyze() { docker run --rm --network none -e BENCH_CONFIG_DIR -v "$PWD:/bench" -w /bench wswt-bench-analyzer:dev python -B "$@"; }
 # Clean up resources when the command exits.
 cleanup() {
   code=$?
@@ -80,22 +82,23 @@ done
 test "$(cat "$work/status")" = locked
 cp "$0" "$run_dir/collector.sh"
 if [ "$probe_script" = sender_qualification_probe.py ]; then
-  cp configs/thresholds.json "$run_dir/plan.json"
+  cp "$BENCH_CONFIG_DIR/thresholds.json" "$run_dir/plan.json"
 else
   cp results/verify/readiness/sender-diagnostic/plan.md "$run_dir/plan.md"
 fi
 # Run source snapshot for this command.
 source_snapshot() {
-  python3 - "$run_dir/sources-$1.json" <<'PYTHON'
+  python3 - "$run_dir/sources-$1.json" "$BENCH_CONFIG_DIR" <<'PYTHON'
 import hashlib
 import json
 from pathlib import Path
 import sys
 files = ['docker/diagnostics/calibration_probe.py', 'docker/diagnostics/sender_diagnostic_probe.py',
          'docker/diagnostics/sender_diagnostic_plain.py', 'docker/diagnostics/sender_diagnostic_resources.py',
-         'docker/diagnostics/sender_qualification_probe.py', 'src/analysis/calibration/sender_quality.py', 'configs/thresholds.json',
+         'docker/diagnostics/sender_qualification_probe.py', 'src/analysis/calibration/sender_quality.py', 'docker/lib/config.sh',
          'docker/commands/sender-diagnostic.sh', 'docker/lib/links.sh', 'docker/lib/calibration-neighbors.sh',
-         'docker/runtime/network.sh', 'compose.yaml', 'configs/profiles.json']
+         'docker/runtime/network.sh', 'compose.yaml', 'src/analysis/benchmark_config.py', 'src/analysis/runtime_config.py']
+files.extend(str(p) for p in Path(sys.argv[2]).iterdir() if p.is_file())
 Path(sys.argv[1]).write_text(json.dumps({p:hashlib.sha256(Path(p).read_bytes()).hexdigest() for p in files},indent=2)+'\n')
 if Path(sys.argv[1]).name == 'sources-before.json':
     for source in files:
@@ -122,7 +125,7 @@ setup_links
 . docker/lib/calibration-neighbors.sh
 for role in server browser; do
   name="$project-probe-$role"
-  docker run -d --rm --name "$name" --cap-drop ALL --network "container:$(compose ps -q "$role")" -v "$PWD/docker/diagnostics:/diagnostic:ro" wswt-bench-analyzer:dev python -B /diagnostic/calibration_probe.py serve >/dev/null
+  docker run -d --rm --name "$name" --cap-drop ALL --network "container:$(compose ps -q "$role")" -v "$PWD/docker/diagnostics:/diagnostic:ro" -v "$PWD/$BENCH_CONFIG_DIR:/config:ro" -e BENCH_CONFIG_DIR=/config wswt-bench-analyzer:dev python -B /diagnostic/calibration_probe.py serve >/dev/null
   for attempt in 1 2 3 4 5; do
     [ "$(docker logs "$name")" != ready ] || break
     sleep 1
@@ -130,13 +133,13 @@ for role in server browser; do
   test "$(docker logs "$name")" = ready
 done
 docker inspect $(compose ps -q) "$project-probe-browser" "$project-probe-server" >"$run_dir/inspect.json"
-seed=20261113
+seed=$BENCH_SEED
 for collection in $collections; do
   dir="$run_dir/$collection"
   mkdir "$dir"
   seed=$((seed + 2))
   profile=baseline
-  if [ "$collection" = r80p0-response ]; then profile=r80p0; fi
+  if [ "$collection" = "$BENCH_RESPONSE_PROFILE-response" ]; then profile=$BENCH_RESPONSE_PROFILE; fi
   compose exec -T router sh /usr/local/bin/network profile "$profile" "$seed" "$((seed + 1))" >"$dir/profile.txt"
   compose exec -T router tc -s -j qdisc show >"$dir/qdisc-before.json"
   for role in server browser; do
@@ -166,7 +169,7 @@ for collection in $collections; do
   done
   compose exec -T router tc -s -j qdisc show >"$dir/qdisc-after.json"
   if [ "$probe_script" = sender_qualification_probe.py ]; then
-    python3 -B -m calibration.sender_quality "$dir/probe.json" --count 10000 >"$dir/sender-quality.json"
+    python3 -B -m calibration.sender_quality "$dir/probe.json" --count "$BENCH_PROBE_SLOTS" >"$dir/sender-quality.json"
   fi
 done
 for role in browser server; do

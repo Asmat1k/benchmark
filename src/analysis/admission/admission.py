@@ -9,6 +9,7 @@ from pathlib import Path
 from jsonschema import Draft202012Validator, FormatChecker
 
 from measurement.raw import digest, now, read, require, write
+from runtime_config import config, config_path
 
 _DEEP = 0
 _APPROVED_GATES = {}
@@ -56,9 +57,7 @@ GATES = (
 )
 TRACKED = (
     "configs/contracts/protocol.json",
-    "configs/plan.json",
-    "configs/profiles.json",
-    "configs/thresholds.json",
+    "configs/benchmark.yaml",
     "docker/config/images.lock.json",
     "src/client/package-lock.json",
     "src/runner/package-lock.json",
@@ -410,7 +409,7 @@ def inventory(binding, category):
         else {
             p: sources()[p]
             for p in (
-                *TRACKED[4:],
+                *TRACKED[2:],
                 "src/server/go.mod",
                 "docker/config/os-packages.txt",
             )
@@ -474,12 +473,15 @@ def validate_freeze(value, remaining=None, recalculate=True):
         value["release_commit"] == release() and value["dirty"] is False,
         "release mismatch",
     )
+    plan = config("plan")
+    thresholds = read(config_path("thresholds"))
     require(
-        value["blocks_per_profile"] in (20, 30, 40, 60),
+        value["blocks_per_profile"] in {*plan["power_candidates"], plan["preliminary_blocks_per_profile"]},
         "fixed main sample size required",
     )
     require(
-        value["repeat_effect_ms"] >= 2 and value["repeat_fullness_pp"] >= 1,
+        value["repeat_effect_ms"] >= thresholds["aa_q_margin_ms"]
+        and value["repeat_fullness_pp"] >= thresholds["aa_s_margin_pp"],
         "repeat tolerance floors",
     )
     schedule_path = checked(value["bindings"]["schedule"])
@@ -488,22 +490,26 @@ def validate_freeze(value, remaining=None, recalculate=True):
         schedule_path, Path("results/main") / schedule["series_id"]
     )
     minimum_runs = len(schedule["runs"]) if remaining is None else remaining
+    minimum_seconds = (
+        (plan["warmup_slots"] + plan["measurement_slots"]) * plan["interval_ms"]
+        + thresholds["horizon_ms"] + plan["min_pause_ms"]
+    ) / 1000
     leaf_hash = leaf_covers(
-        Path(value["leaf_pem"]), value["series_end_utc"], minimum_runs * 80
+        Path(value["leaf_pem"]), value["series_end_utc"], minimum_runs * minimum_seconds
     )
     require(
         digest(checked(value["bindings"]["leaf_der"])) == leaf_hash,
         "leaf DER binding mismatch",
     )
     require(
-        read(Path("configs/thresholds.json"))["preliminary"] is False,
+        thresholds["preliminary"] is False,
         "final thresholds required",
     )
     canonical = {
         "protocol": "configs/contracts/protocol.json",
-        "plan": "configs/plan.json",
-        "profiles": "configs/profiles.json",
-        "thresholds": "configs/thresholds.json",
+        "plan": config_path("plan"),
+        "profiles": config_path("profiles"),
+        "thresholds": config_path("thresholds"),
     }
     require(
         all(
@@ -512,10 +518,11 @@ def validate_freeze(value, remaining=None, recalculate=True):
         "canonical config/protocol bindings",
     )
     schedule = read(checked(value["bindings"]["schedule"]))
-    from execution.schedule import block_runs, PROFILES
+    from execution.schedule import ACTIVE_MODES, block_runs, PROFILES
 
     require(
         schedule["series"] == "main"
+        and schedule["master_seed"] == plan["master_seed"]
         and all(b["design"] == "comparison" for b in schedule["blocks"]),
         "main comparison schedule required",
     )
@@ -528,13 +535,12 @@ def validate_freeze(value, remaining=None, recalculate=True):
         ],
         "main schedule derivation",
     )
-    require(value["include_wt_d"] is True, "approved modes include WT-D")
+    require(value["include_wt_d"] == plan["include_wt_d"], "approved modes mismatch")
     require(
-        80 * len(schedule["runs"])
-        <= read(Path("configs/plan.json"))["main_budget_seconds"],
+        minimum_seconds * len(schedule["runs"]) <= plan["main_budget_seconds"],
         "main minimum duration exceeds budget",
     )
-    modes = {"WS", "WT-S", "WT-D"} if value["include_wt_d"] else {"WS", "WT-S"}
+    modes = set(ACTIVE_MODES)
     require(
         all(
             set(b["modes"]) == modes and len(b["modes"]) == len(modes)
@@ -564,7 +570,7 @@ def validate_freeze(value, remaining=None, recalculate=True):
         == "finite-browser-study-v1"
     )
     algorithm = (
-        "fixed prospective 2 ms / 1 pp"
+        "fixed prospective YAML margins"
         if finite
         else "paired side2-side1; linear p95 absolute shifts"
     )
@@ -574,7 +580,8 @@ def validate_freeze(value, remaining=None, recalculate=True):
     )
     if finite:
         require(
-            value["blocks_per_profile"] == 20, "finite main fixed 20 blocks/profile"
+            value["blocks_per_profile"] == plan["preliminary_blocks_per_profile"],
+            "finite main block count mismatch",
         )
     aa_row = next(
         r
@@ -807,14 +814,14 @@ def execution_state(directory, original, current, validate_completion=True):
         with (folder / "slots.jsonl").open() as slots:
             slot_count = sum(1 for _ in slots)
         require(
-            manifest["technical_valid"] and slot_count == 1200,
+            manifest["technical_valid"] and slot_count == config("plan")["measurement_slots"],
             "published slot completeness",
         )
         completion = read(folder / "completion.json")
         require(
             completion["status"] == "complete"
             and completion["run_id"] == run["run_id"]
-            and completion["measurement_rows"] == 1200,
+            and completion["measurement_rows"] == config("plan")["measurement_slots"],
             "published run completeness",
         )
     pending_runs = [
@@ -848,13 +855,17 @@ def accepted_schedule(original, phase, finite=False):
         )
     else:
         count = sum(b["profile"] == PROFILES[0] for b in original["blocks"])
-        require(
-            (count == 5 if phase == "pilot" else count == 20)
-            if finite
-            else (count >= 5 if phase == "pilot" else count in (20, 30, 40, 60)),
-            "official planned block count",
+        plan = config("plan")
+        pilot_minimum = plan["pilot_min_blocks_per_profile"]
+        main_count = plan["preliminary_blocks_per_profile"]
+        if phase == "pilot":
+            valid_count = count == pilot_minimum if finite else count >= pilot_minimum
+        else:
+            valid_count = count == main_count or (not finite and count in plan["power_candidates"])
+        require(valid_count, "official planned block count")
+        expected = make_schedule(
+            phase, original["series_id"], count, min(count, plan["sessions"]), datagrams
         )
-        expected = make_schedule(phase, original["series_id"], count, 4, datagrams)
     require(original == expected, "original accepted schedule changed")
 
 
@@ -956,9 +967,11 @@ def admit(directory, kind=None, validate_completion=True, initial=False):
         accepted_schedule(original, phase, finite)
         if finite:
             require(schedule == original, "finite study forbids replacement/dobor")
+        from execution.schedule import ACTIVE_MODES
+
         require(
-            {r["mode"] for r in original["runs"]} == {"WS", "WT-S", "WT-D"},
-            "approved modes include WT-D",
+            {r["mode"] for r in original["runs"]} == set(ACTIVE_MODES),
+            "approved modes mismatch",
         )
     required = (
         GATES

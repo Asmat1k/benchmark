@@ -7,6 +7,8 @@ probe_script=sender_scheduling_probe.py
 test -f "$SERIES_TLS_DIR/server/good/cert.pem"
 export BENCH_TLS_DIR="$SERIES_TLS_DIR"
 . docker/lib/config.sh
+diagnostic_seconds=$(sender_probe_seconds)
+sample_count=$((diagnostic_seconds + 45))
 mkdir -p results/verify/diagnostic
 run_dir=$(mktemp -d results/verify/diagnostic/sender-scheduling.XXXXXXXX)
 project="wswt-$(basename "$run_dir" | tr '[:upper:].' '[:lower:]-')"
@@ -14,7 +16,7 @@ project="wswt-$(basename "$run_dir" | tr '[:upper:].' '[:lower:]-')"
 compose() { docker compose -p "$project" "$@"; }
 work=$(mktemp -d)
 # Run the analyzer container.
-analyze() { docker run --rm --network none -v "$PWD:/bench" -w /bench wswt-bench-analyzer:dev python -B "$@"; }
+analyze() { docker run --rm --network none -e BENCH_CONFIG_DIR -v "$PWD:/bench" -w /bench wswt-bench-analyzer:dev python -B "$@"; }
 # Clean up resources when the command exits.
 cleanup() {
   code=$?
@@ -73,10 +75,10 @@ for attempt in 1 2 3 4 5 6 7 8 9 10; do
 done
 test "$(cat "$work/status")" = locked
 cp "$0" "$run_dir/collector.sh"
-cp configs/thresholds.json "$run_dir/plan.json"
+cp "$BENCH_CONFIG_DIR/thresholds.json" "$run_dir/plan.json"
 # Run source snapshot for this command.
 source_snapshot() {
-  python3 - "$run_dir/sources-$1.json" <<'PYTHON'
+  python3 - "$run_dir/sources-$1.json" "$BENCH_CONFIG_DIR" <<'PYTHON'
 import hashlib
 import json
 from pathlib import Path
@@ -85,8 +87,9 @@ import sys
 files = ['docker/diagnostics/calibration_probe.py', 'docker/diagnostics/sender_diagnostic_probe.py',
          'docker/diagnostics/sender_diagnostic_plain.py', 'docker/diagnostics/sender_diagnostic_resources.py',
          'docker/commands/sender-diagnostic.sh', 'docker/commands/sender-scheduling.sh',
-         'docker/diagnostics/sender_scheduling_probe.py', 'docker/diagnostics/sender_scheduling_trace.py', 'docker/diagnostics/sender_scheduling_check.py', 'src/analysis/calibration/sender_quality.py', 'configs/thresholds.json', 'docker/lib/links.sh', 'docker/lib/calibration-neighbors.sh',
-         'docker/runtime/network.sh', 'compose.yaml', 'configs/profiles.json']
+         'docker/diagnostics/sender_scheduling_probe.py', 'docker/diagnostics/sender_scheduling_trace.py', 'docker/diagnostics/sender_scheduling_check.py', 'src/analysis/calibration/sender_quality.py', 'docker/lib/config.sh', 'docker/lib/links.sh', 'docker/lib/calibration-neighbors.sh',
+         'docker/runtime/network.sh', 'compose.yaml', 'src/analysis/benchmark_config.py', 'src/analysis/runtime_config.py']
+files.extend(str(p) for p in Path(sys.argv[2]).iterdir() if p.is_file())
 if sys.argv[1].endswith('sources-before.json'):
     destination = Path(sys.argv[1]).parent / 'sources'
     for name in files:
@@ -114,7 +117,7 @@ setup_links
 . docker/lib/calibration-neighbors.sh
 for role in server browser; do
   name="$project-probe-$role"
-  docker run -d --rm --name "$name" --cap-drop ALL --network "container:$(compose ps -q "$role")" -v "$PWD/docker/diagnostics:/diagnostic:ro" wswt-bench-analyzer:dev python -B /diagnostic/calibration_probe.py serve >/dev/null
+  docker run -d --rm --name "$name" --cap-drop ALL --network "container:$(compose ps -q "$role")" -v "$PWD/docker/diagnostics:/diagnostic:ro" -v "$PWD/$BENCH_CONFIG_DIR:/config:ro" -e BENCH_CONFIG_DIR=/config wswt-bench-analyzer:dev python -B /diagnostic/calibration_probe.py serve >/dev/null
   for attempt in 1 2 3 4 5; do
     [ "$(docker logs "$name")" != ready ] || break
     sleep 1
@@ -122,7 +125,7 @@ for role in server browser; do
   test "$(docker logs "$name")" = ready
 done
 docker inspect $(compose ps -q) "$project-probe-browser" "$project-probe-server" >"$run_dir/inspect.json"
-seed=20261113
+seed=$BENCH_SEED
 for collection in $collections; do
   dir="$run_dir/$collection"
   mkdir "$dir"
@@ -133,10 +136,10 @@ for collection in $collections; do
   for role in server browser; do
     compose exec -d router sh -c 'role=$1; echo $$ > "/tmp/$role.pid"; exec tcpdump -Q in -n -U -s 96 -i "to_$role" -w "/tmp/$role.pcap" 2>"/tmp/$role.log"' sh "$role"
     compose exec -T router timeout 5 sh -c 'until grep -q "listening on" "/tmp/$1.log"; do sleep .05; done' sh "$role"
-    docker exec "$project-probe-$role" python -B /diagnostic/sender_diagnostic_resources.py 60 /tmp/resources-ready /tmp/resources-stop >"$dir/$role-resources.jsonl" &
+    docker exec "$project-probe-$role" python -B /diagnostic/sender_diagnostic_resources.py "$sample_count" /tmp/resources-ready /tmp/resources-stop >"$dir/$role-resources.jsonl" &
     if [ "$role" = browser ]; then browser_sampler=$!; else server_sampler=$!; fi
   done
-  compose exec -T router sh -c 'for n in $(seq 1 60); do cut -d" " -f1 /proc/uptime; tc -s -j qdisc show; cat /sys/fs/cgroup/cpu.stat /sys/fs/cgroup/memory.current /sys/fs/cgroup/memory.events; echo snapshot-end; test ! -f /tmp/resources-stop || break; sleep 1; done' >"$dir/router-resources.txt" &
+  compose exec -T router sh -c 'for n in $(seq 1 "$1"); do cut -d" " -f1 /proc/uptime; tc -s -j qdisc show; cat /sys/fs/cgroup/cpu.stat /sys/fs/cgroup/memory.current /sys/fs/cgroup/memory.events; echo snapshot-end; test ! -f /tmp/resources-stop || break; sleep 1; done' sh "$sample_count" >"$dir/router-resources.txt" &
   router_sampler=$!
   for role in browser server; do
     compose exec -T "$role" ip route >"$dir/$role-route.txt" 2>/dev/null || docker run --rm --cap-drop ALL --network "container:$(compose ps -q "$role")" --entrypoint ip wswt-bench-router:dev route >"$dir/$role-route.txt"

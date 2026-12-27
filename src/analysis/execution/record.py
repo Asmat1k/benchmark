@@ -127,11 +127,7 @@ def run_spec(directory, index, partial):
         horizon_ms=thresholds["horizon_ms"],
     )
     if exploratory:
-        policy = read(
-            root / "policy.json"
-            if root == directory / "config"
-            else root / "policies/exploratory.json"
-        )
+        policy = read(root / "policy.json")
         spec["checkpoint_interval_ms"] = policy["limits"]["checkpoint_interval_ms"]
     write(partial / "run.json", spec)
     if exploratory:

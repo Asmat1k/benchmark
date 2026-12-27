@@ -1,3 +1,4 @@
+from runtime_config import config_path
 import copy
 import json
 import shutil
@@ -74,7 +75,7 @@ def fixture(directory):
         write(
             folder / "config.json",
             {
-                name: read(Path("configs") / f"{name}.json")
+                name: read(config_path(name))
                 for name in ("plan", "thresholds", "profiles")
             },
         )

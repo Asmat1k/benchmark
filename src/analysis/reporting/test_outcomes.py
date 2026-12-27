@@ -1,3 +1,4 @@
+from runtime_config import config_path
 import copy
 import csv
 import shutil
@@ -278,7 +279,7 @@ class AllOutcomeTests(unittest.TestCase):
             for run in schedule["runs"]
         ]
         config = {
-            name: read(Path(f"configs/{name}.json"))
+            name: read(config_path(name))
             for name in ("plan", "thresholds", "profiles")
         }
         return schedule, items, config

@@ -48,7 +48,7 @@ comparison-test:
 # Готовит новую исследовательскую серию с окружением ENVIRONMENT и сертификатами SERIES_TLS_DIR.
 exploratory-prepare:
 	@if [ -n "$$CONFIG" ]; then cmp "$$CONFIG" "$$(dirname "$(ENVIRONMENT)")/config/benchmark.yaml"; fi
-	docker run --rm --network none -e PYTHONDONTWRITEBYTECODE=1 -e BENCH_RELEASE_COMMIT="$$(git rev-parse HEAD)" -v "$(CURDIR):/bench" -v "$(CURDIR):$(CURDIR)" -w /bench wswt-bench-analyzer:dev python -B -m admission.exploratory prepare "$(SERIES_DIR)" --environment "$(ENVIRONMENT)" --tls "$(SERIES_TLS_DIR)"
+	docker run --rm --network none -e PYTHONDONTWRITEBYTECODE=1 -e BENCH_CONFIG_DIR="$$(dirname "$(ENVIRONMENT)")/config" -e BENCH_RELEASE_COMMIT="$$(git rev-parse HEAD)" -v "$(CURDIR):/bench" -v "$(CURDIR):$(CURDIR)" -w /bench wswt-bench-analyzer:dev python -B -m admission.exploratory prepare "$(SERIES_DIR)" --environment "$(ENVIRONMENT)" --tls "$(SERIES_TLS_DIR)"
 
 # Запускает регрессионные тесты анализа на тестовых данных.
 analysis-test:
@@ -91,7 +91,7 @@ python-test:
 quick:
 	npm --prefix src/client run build
 	npm --prefix src/runner run build
-	node src/runner/quick.mjs
+	set -eu; . docker/lib/config.sh; node src/runner/quick.mjs
 
 .PHONY: quick-integration quick-calibration
 # Каждая проверка Docker ограничена пятью минутами.

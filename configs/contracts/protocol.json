@@ -52,6 +52,5 @@
   },
   "endpoint": "https://bench.test:8443",
   "tls_version": "1.3",
-  "datagram_min_bytes": "frame_bytes",
-  "legacy_protocol_sha256": "024ffcbd005cc7611f2f4f7a11c01fca019a04ed8602babdf9dc1d429cf91473"
+  "datagram_min_bytes": "frame_bytes"
 }

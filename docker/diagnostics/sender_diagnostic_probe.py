@@ -64,14 +64,13 @@ class TimedSocket(original_socket):
 
 
 if __name__ == "__main__":
-    probe.COUNT = 1500
     probe.select.select = timed_select
     probe.receive = timed_receive
     probe.socket.socket = TimedSocket
     before = usage()
     output = io.StringIO()
     with contextlib.redirect_stdout(output):
-        probe.send(sys.argv[1], False, sys.argv[2])
+        probe.send(sys.argv[1], False, sys.argv[2], echo_count=probe.DIAGNOSTIC_COUNT)
     result = json.loads(output.getvalue())
     result.update(
         diagnostic_only=True, usage_before=before, usage_after=usage(), trace=trace

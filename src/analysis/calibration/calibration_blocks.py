@@ -2,9 +2,9 @@ import hashlib
 import math
 
 import numpy as np
-from pathlib import Path
+from runtime_config import config
 
-from measurement.raw import read, require
+from measurement.raw import require
 
 
 METHOD = "circular-block-medians-v1"
@@ -46,6 +46,7 @@ def process_diagnostics(values):
         rtt=np.where(available, values, np.nanmedian(values)),
     )
     result = {}
+    width = config("plan")["calibration"]["window_slots"]
     suspect = False
     for label, ordered in series.items():
         centered = ordered - np.mean(ordered)
@@ -54,7 +55,8 @@ def process_diagnostics(values):
             str(lag): float(centered[:-lag] @ centered[lag:] / variance)
             if variance
             else 0.0
-            for lag in (500, 1000, 2000)
+            for lag in (width, 2 * width, 4 * width)
+            if lag < len(values)
         }
         flagged = any(
             abs(value) > 3.5 / math.sqrt(len(values) - int(lag))
@@ -64,26 +66,34 @@ def process_diagnostics(values):
         suspect |= flagged
     chunks = [
         float(np.nanmedian(v)) if np.isfinite(v).any() else None
-        for v in np.array_split(values, 20)
+        for v in np.array_split(values, math.ceil(len(values) / width))
     ]
     complete = all(v is not None for v in chunks)
-    drift = float(np.polyfit(np.arange(20), chunks, 1)[0] * 19) if complete else None
+    drift = (
+        float(np.polyfit(np.arange(len(chunks)), chunks, 1)[0] * (len(chunks) - 1))
+        if complete and len(chunks) > 1
+        else None
+    )
     return dict(
         **result,
         chunk_medians_ms=chunks,
         fitted_drift_ms=drift,
-        suspect=bool(suspect or not complete or abs(drift) > 2),
+        suspect=bool(
+            suspect
+            or drift is None
+            or abs(drift) > config("thresholds")["calibration_margin_ms"]
+        ),
         limitation="Diagnostics can reject assumptions; absence of flags does not establish stationarity or short memory",
     )
 
 
 # Compute intervals.
 def intervals(echo, review):
-    configured = read(Path("configs/plan.json"))["calibration"]
-    from calibration.calibration_observed import CONTRACT as observed_contract
+    configured = config("plan")["calibration"]
+    from calibration.calibration_observed import METHOD as observed_method
 
     require(
-        configured == observed_contract
+        configured["method"] == observed_method
         or configured
         == dict(
             method=METHOD,
@@ -107,13 +117,14 @@ def intervals(echo, review):
         "dependent process review required",
     )
     bounds, diagnostics, details = {}, {}, {}
+    count = configured["probe_slots"]
     for label in sorted(echo):
         probe = echo[label]
         require(
-            {r["id"] for r in probe["sent_records"]} == set(range(10000)),
+            {r["id"] for r in probe["sent_records"]} == set(range(count)),
             "ordered calibration slot IDs",
         )
-        values = np.full(10000, np.nan)
+        values = np.full(count, np.nan)
         for reply in probe["reply_records"]:
             values[reply["id"]] = reply["rtt_ms"]
         diagnostics[label] = process_diagnostics(values)

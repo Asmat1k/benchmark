@@ -39,7 +39,27 @@ def validate_settings(config):
         raise ValueError("traffic.queue_limit_bytes must hold one frame")
     if experiment["sessions"] > experiment["blocks_per_profile"]:
         raise ValueError("experiment.sessions exceeds blocks_per_profile")
-    for profile in config["network"]["profiles"]:
+    network = config["network"]
+    if network["correlation_pct"] and not network["jitter_ms"]:
+        raise ValueError("network.correlation_pct requires jitter_ms")
+    calibration = config["calibration"]
+    count = calibration["probe_slots"]
+    width = calibration["shadow_window_slots"]
+    if count % calibration["window_slots"] or count < width * calibration["shadow_phases"]:
+        raise ValueError("calibration.probe_slots must cover complete calibration and shadow windows")
+    if calibration["shadow_max_marked"] > width:
+        raise ValueError("calibration.shadow_max_marked exceeds shadow_window_slots")
+    if calibration["rate_min_mbit_s"] > calibration["rate_max_mbit_s"]:
+        raise ValueError("calibration.rate_min_mbit_s exceeds rate_max_mbit_s")
+    reserve = config["generator"]["reserve_hz"]
+    if 1000 % reserve or reserve == 1000 / traffic["interval_ms"]:
+        raise ValueError("generator.reserve_hz must give a distinct whole millisecond interval")
+    sender = config["generator"]["udp_sender"]
+    if sender["burst_window_ms"] * reserve > 1000 * sender["max_burst_packets"]:
+        raise ValueError("generator.udp_sender burst limit cannot sustain reserve_hz")
+    for profile in network["profiles"]:
+        if network["jitter_ms"] > profile["delay_ms"]:
+            raise ValueError("network.jitter_ms exceeds profile delay_ms")
         expected = f"r{2 * profile['delay_ms']}p{profile['loss_pct']}"
         if profile["id"] != expected:
             raise ValueError(f"network.profiles id {profile['id']} must be {expected}")
@@ -97,7 +117,7 @@ def parse(source):
         modes=modes,
         profiles=profile_ids,
     )
-    policy["limits"] = {key: execution[key] for key in policy["limits"]}
+    policy["limits"] = {key: execution[key] for key in ("run_timeout_seconds", "cleanup_timeout_seconds", "series_budget_seconds", "checkpoint_interval_ms")}
     profiles = dict(schema_version=1, **config["network"])
     profiles["profiles"] = [
         dict(id=p["id"], egress_delay_ms=p["delay_ms"], egress_loss_pct=p["loss_pct"])
@@ -111,6 +131,7 @@ def parse(source):
         **config["thresholds"],
         **config["monitoring"],
         calibration_margin_ms=calibration.pop("margin_ms"),
+        max_bandwidth_fraction_exclusive=calibration.pop("max_bandwidth_fraction_exclusive"),
         rate_min_mbit_s=calibration.pop("rate_min_mbit_s"),
         rate_max_mbit_s=calibration.pop("rate_max_mbit_s"),
         frequency_hz=int(frequency) if frequency.is_integer() else frequency,

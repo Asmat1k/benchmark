@@ -28,7 +28,8 @@ from jsonschema import ValidationError
 from measurement.metrics import run_metrics
 from reporting.power import simulate
 from measurement.raw import now, read, require, rows, validate_raw, write
-from execution.schedule import PROFILES, block_runs, make_schedule
+from execution.schedule import ACTIVE_MODES, PLAN, PROFILES, block_runs, make_schedule
+from runtime_config import config
 
 
 # Compute completed series.
@@ -85,8 +86,8 @@ def paired_data(directory, data):
                 rows(folder / "slots.jsonl"),
                 rows(folder / "events.jsonl"),
                 rows(folder / "resources.jsonl"),
-                100,
-                5000,
+                config("thresholds")["deadline_ms"],
+                config("thresholds")["horizon_ms"],
             )
             sides.append(
                 dict(
@@ -130,8 +131,8 @@ def pilot_data(directory, data):
                 rows(folder / "slots.jsonl"),
                 rows(folder / "events.jsonl"),
                 rows(folder / "resources.jsonl"),
-                100,
-                5000,
+                config("thresholds")["deadline_ms"],
+                config("thresholds")["horizon_ms"],
             )
             sides[run["mode"]] = metric["Q_ms"]
         require(
@@ -140,7 +141,7 @@ def pilot_data(directory, data):
         )
         values[block["profile"]].append(sides["WT-S"] - sides["WS"])
     require(
-        all(len(v) >= 5 for v in values.values()), "minimum pilot five blocks/profile"
+        all(len(v) >= PLAN["pilot_min_blocks_per_profile"] for v in values.values()), "pilot block count below minimum"
     )
     return values, selected
 
@@ -227,12 +228,12 @@ def compare_reproduction_profiles(reference, repeat, frozen):
     require(
         [p["profile"] for p in reference] == list(PROFILES)
         and [p["profile"] for p in repeat] == list(PROFILES),
-        "repeat four-profile membership",
+        "repeat profile membership",
     )
     comparisons = []
     for original, new in zip(reference, repeat):
         require(
-            original["profile"] == new["profile"] and original["n"] == new["n"] >= 5,
+            original["profile"] == new["profile"] and original["n"] == new["n"] >= PLAN["pilot_min_blocks_per_profile"],
             "repeat pilot profile/block counts",
         )
         effect_shift = None
@@ -377,7 +378,7 @@ def evaluate(action, data):
         result = (
             calibration(data)
             if action == "calibrate"
-            else generator_gate(data["runs"], include_wt_d=data.get("kind") == "real")
+            else generator_gate(data["runs"], include_wt_d=data.get("kind") == "real" and PLAN["include_wt_d"])
             if action == "generator"
             else dict(status="passed" if timer_gate(data) else "failed", timer=data)
         )
@@ -466,8 +467,8 @@ def main():
     parser.add_argument("--final", action="store_true")
     parser.add_argument("--limited-readiness", action="store_true")
     parser.add_argument("--control-smoke", action="store_true")
-    parser.add_argument("--datagrams", action="store_true")
-    parser.add_argument("--blocks", type=int, default=20)
+    parser.add_argument("--datagrams", action="store_true", default=PLAN["include_wt_d"])
+    parser.add_argument("--blocks", type=int)
     parser.add_argument("--execute-real-experiments", action="store_true")
     args = parser.parse_args()
     action = args.action
@@ -531,6 +532,12 @@ def main():
             not args.control_smoke or finite and args.phase in ("aa", "monitoring"),
             "control smoke requires scoped readiness",
         )
+        default_blocks = (
+            1 if args.control_smoke else PLAN["pilot_min_blocks_per_profile"]
+            if args.phase == "pilot" else PLAN["preliminary_blocks_per_profile"]
+        )
+        if args.blocks is None and (finite or args.phase == "pilot"):
+            args.blocks = default_blocks
         if finite:
             require(
                 args.control_smoke
@@ -539,8 +546,7 @@ def main():
                 "finite control design flag",
             )
             require(
-                args.blocks
-                == (1 if args.control_smoke else 5 if args.phase == "pilot" else 20),
+                args.blocks == default_blocks,
                 "finite fixed blocks",
             )
         require(args.kind == "real", "synthetic evidence cannot admit real series")
@@ -552,9 +558,9 @@ def main():
             schedule = read(checked(read(args.freeze)["bindings"]["schedule"]))
             require(schedule["series_id"] == args.output.name, "frozen series identity")
         elif args.phase == "pilot":
-            require(args.blocks >= 5, "pilot minimum five blocks")
+            require(args.blocks >= PLAN["pilot_min_blocks_per_profile"], "pilot minimum blocks")
             schedule = make_schedule(
-                "pilot", args.output.name, args.blocks, 4, args.datagrams
+                "pilot", args.output.name, args.blocks, min(args.blocks, PLAN["sessions"]), args.datagrams
             )
         else:
             schedule = paired_schedule(
@@ -565,8 +571,8 @@ def main():
                 smoke=args.control_smoke,
             )
         require(
-            {r["mode"] for r in schedule["runs"]} == {"WS", "WT-S", "WT-D"},
-            "approved modes include WT-D",
+            {r["mode"] for r in schedule["runs"]} == set(ACTIVE_MODES),
+            "approved modes mismatch",
         )
         args.output.parent.mkdir(parents=True, exist_ok=True)
         with tempfile.TemporaryDirectory(

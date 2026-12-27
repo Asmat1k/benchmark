@@ -3,9 +3,10 @@ import sys
 from pathlib import Path
 from statistics import median
 
-from calibration_probe import send
+from calibration_probe import COUNT, THRESHOLDS, send, settings
 
-SAMPLE_SIZE = 1000
+QUICK_PROBE_LIMIT = 1000
+SAMPLE_SIZE = min(COUNT, QUICK_PROBE_LIMIT)
 LOSS_COVERAGE = 0.99
 
 
@@ -39,8 +40,8 @@ def assess(profile, probe, baseline_ms, margin_ms):
 
 # Summarize all profiles against a lossless reference on the same route.
 def report(directory):
-    profiles = json.loads(Path("configs/profiles.json").read_text())["profiles"]
-    margin = json.loads(Path("configs/thresholds.json").read_text())["calibration_margin_ms"]
+    profiles = settings("profiles")["profiles"]
+    margin = THRESHOLDS["calibration_margin_ms"]
     baseline = json.loads((directory / "baseline.json").read_text())
     reference = baseline["reply_records"]
     if len(reference) != SAMPLE_SIZE or len({r["id"] for r in reference}) != SAMPLE_SIZE:

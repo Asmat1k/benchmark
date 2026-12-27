@@ -5,6 +5,11 @@ case "$series_dir" in results/verify/measurement/*|results/verify/diagnostic/*|r
 case "$series_dir" in *..*|*[!A-Za-z0-9_./-]*) exit 2 ;; esac
 case "$index" in ''|*[!0-9]*) exit 2 ;; esac
 test -f "$series_dir/schedule.json"
+if [ -d "$series_dir/config" ]; then
+    export BENCH_CONFIG_DIR="$series_dir/config"
+elif [ -z "${BENCH_CONFIG_DIR:-}" ] && [ -z "${BENCH_CONTROLLER_RESPONSE:-}" ]; then
+    . docker/lib/config.sh
+fi
 mkdir -p build
 work=$(mktemp -d "${TMPDIR:-/tmp}/wswt-measure.XXXXXXXX")
 stage=prepare
@@ -20,13 +25,13 @@ analyze() {
         controller_request "{\"action\":\"$2\",\"index\":$4,\"partial\":\"$5\"}"
         return $?
     fi
-    docker run --rm --network none -v "$PWD:/bench" -v "$PWD:$PWD" -w /bench wswt-bench-analyzer:dev python -B -m "$@"
+    docker run --rm --network none -e BENCH_CONFIG_DIR -v "$PWD:/bench" -v "$PWD:$PWD" -w /bench wswt-bench-analyzer:dev python -B -m "$@"
 }
 . docker/lib/measurement-cleanup.sh
 trap cleanup EXIT
 trap 'exit 130' TERM INT
 mkfifo "$work/lock-input"
-docker run --rm -i --network none -v "$PWD:/bench" -w /bench wswt-bench-analyzer:dev python -B -m execution.series hold < "$work/lock-input" > "$work/lock-status" &
+docker run --rm -i --network none -e BENCH_CONFIG_DIR -v "$PWD:/bench" -w /bench wswt-bench-analyzer:dev python -B -m execution.series hold < "$work/lock-input" > "$work/lock-status" &
 lock_pid=$!
 exec 9> "$work/lock-input"
 for attempt in 1 2 3 4 5 6 7 8 9 10; do
@@ -49,17 +54,15 @@ min_pause_ms=$6
 empty_queue_ms=$7
 stabilization_seconds=$(($8 / 1000))
 if [ "$9" != 1 ]; then test -n "${SERIES_TLS_DIR:-}"; fi
-BENCH_PROFILES_FILE="$PWD/configs/profiles.json"
-if [ -f "$series_dir/config/profiles.json" ]; then
-    BENCH_PROFILES_FILE="$PWD/$series_dir/config/profiles.json"
+if [ -n "${BENCH_CONFIG_DIR:-}" ]; then
+    export BENCH_PROFILES_FILE="$PWD/$BENCH_CONFIG_DIR/profiles.json"
 fi
-export BENCH_PROFILES_FILE
 if [ -z "${SERIES_TLS_DIR:-}" ]; then
     docker run --rm --network none -v "$work:/out" --entrypoint testcert wswt-bench-server:dev /out
 fi
 date -u +%Y-%m-%dT%H:%M:%SZ > "$run_dir/started"
 git rev-parse HEAD > "$run_dir/commit"
-git status --porcelain -- Makefile compose.yaml src docker configs/schemas configs/contracts/protocol.json configs/policies configs/plan.json configs/profiles.json configs/thresholds.json > "$run_dir/dirty"
+git status --porcelain -- Makefile compose.yaml src docker configs/schemas configs/contracts/protocol.json configs/policies configs/benchmark.yaml > "$run_dir/dirty"
 cp "$BENCH_TLS_DIR/server/good/cert.pem" "$run_dir/leaf.pem"
 uname -a >"$run_dir/host.txt"
 docker info --format '{"kernel":"{{.KernelVersion}}","platform":"{{.Architecture}}","engine":"{{.ServerVersion}}","cpus":{{.NCPU}},"mem":{{.MemTotal}}}' > "$run_dir/vm.json"

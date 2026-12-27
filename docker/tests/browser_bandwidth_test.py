@@ -146,6 +146,27 @@ compose() {
             with self.assertRaisesRegex(ValueError, "incomplete"):
                 load_rates(folder)
 
+    # Check non-default capacity, load limits and enabled modes together.
+    def test_configured_bandwidth(self):
+        directions = ("forward", "reverse")
+        capacity = [
+            dict(loss=0.02, direction=d, forwarded_bytes=1_500_000, duration_s=1)
+            for d in directions
+        ]
+        rates = [dict(direction=d, mbit_s_upper=1.5) for d in directions]
+        loads = [dict(mode=m, rates=rates) for m in ("WS", "WT-S")]
+        limits = dict(
+            rate_min_mbit_s=11, rate_max_mbit_s=13, max_bandwidth_fraction_exclusive=0.2
+        )
+        with (
+            patch("browser_bandwidth.SATURATION_PROFILES", (2,)),
+            patch("browser_bandwidth.ACTIVE_MODES", ("WS", "WT-S")),
+            patch("browser_bandwidth.config", return_value=limits),
+        ):
+            self.assertEqual(fractions(loads, capacity)["status"], "passed")
+            limits["max_bandwidth_fraction_exclusive"] = 0.125
+            self.assertEqual(fractions(loads, capacity)["status"], "failed")
+
     # Check directional conservative denominator and strict boundary.
     def test_directional_conservative_denominator_and_strict_boundary(self):
         capacity = [
