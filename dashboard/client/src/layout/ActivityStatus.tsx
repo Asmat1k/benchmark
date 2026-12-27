@@ -1,7 +1,8 @@
+import type { Page } from '../shared/pages'
 import { useState } from 'react'
 import { Alert, Button, Card, Flex, Progress, Tag, Tooltip } from 'antd'
-import { Job, Detail } from './api'
-import { checks } from './Checks'
+import { Job, Detail } from '../shared/api'
+import { checks } from '../shared/checks'
 
 // Hide only the dismissed command across polling and page changes.
 export default function ActivityStatus({
@@ -12,8 +13,8 @@ export default function ActivityStatus({
 }: {
   job?: Job | null
   current?: Detail
-  page: number
-  show: (page: number) => void
+  page: Page
+  show: (page: Page) => void
 }) {
   const [dismissed, dismiss] = useState(() => sessionStorage.getItem('dismissedJob'))
   const recentRuns = current?.runs
@@ -36,7 +37,7 @@ export default function ActivityStatus({
           title={current.id}
           extra={
             <Tooltip title="Посмотреть вывод и ошибки текущей серии.">
-              <Button onClick={() => show(5)}>Журнал</Button>
+              <Button onClick={() => show('terminal')}>Журнал</Button>
             </Tooltip>
           }
         >
@@ -92,9 +93,9 @@ export default function ActivityStatus({
               (job.exit === null ? 'Выполняется' : job.exit ? 'Код выхода ' + job.exit : 'Готово')
             }
             action={
-              page !== 5 && (
+              page !== 'terminal' && (
                 <Tooltip title="Открыть журнал последней команды.">
-                  <Button onClick={() => show(5)}>Показать вывод</Button>
+                  <Button onClick={() => show('terminal')}>Показать вывод</Button>
                 </Tooltip>
               )
             }

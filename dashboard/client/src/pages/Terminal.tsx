@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react'
 import { Button, Card, Flex, Input, Select, Tooltip, Typography } from 'antd'
-import { Job, Series, Detail, request } from './api'
+import { Job, Series, Detail, request } from '../shared/api'
 const logLimit = 200000
 const logInterval = 5000
 // Follow one bounded output stream as long as its tab is visible.

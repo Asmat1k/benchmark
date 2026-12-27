@@ -1,25 +1,26 @@
+import type { Page } from '../shared/pages'
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { Alert, App, Result, Spin } from 'antd'
-import { Job, Status, Plan, Series, Detail, request } from './api'
-import Navigation from './Navigation'
-import ActivityStatus from './ActivityStatus'
-import Checks from './Checks'
-import Terminal from './Terminal'
-import Experiment from './Experiment'
-import Overview from './Overview'
-const Config = lazy(() => import('./settings/Config'))
-const Results = lazy(() => import('./results/Results'))
+import { Job, Plan, request } from '../shared/api'
+import Navigation from '../layout/Navigation'
+import ActivityStatus from '../layout/ActivityStatus'
+import Checks from '../pages/Checks'
+import Terminal from '../pages/Terminal'
+import Experiment from '../pages/Experiment'
+import Overview from '../pages/Overview'
+import { useMonitoring } from './useMonitoring'
+
+const Config = lazy(() => import('../pages/settings/Config'))
+const Results = lazy(() => import('../pages/results/Results'))
 const defaultConfig = 'configs/benchmark.yaml'
-const statusInterval = 10000
-const checkInterval = 2000
 // Coordinate navigation, local jobs and low-frequency monitoring.
 export default function Dashboard({ dark, toggle }: { dark: boolean; toggle: () => void }) {
   const { modal, message } = App.useApp()
-  const [page, setPage] = useState(0)
+  const [page, setPage] = useState<Page>('overview')
   const [dirty, setDirty] = useState(false)
   // Ask before discarding an unsaved configuration.
-  function show(next: number) {
-    if (page === 1 && dirty && next !== page) {
+  function show(next: Page) {
+    if (page === 'settings' && dirty && next !== page) {
       modal.confirm({
         title: 'Выйти из настроек без сохранения?',
         content: 'Изменения в черновике будут потеряны.',
@@ -34,63 +35,16 @@ export default function Dashboard({ dark, toggle }: { dark: boolean; toggle: () 
   const [config, choose] = useState(defaultConfig)
   const [revision, reload] = useState(0)
   const [plan, setPlan] = useState<Plan>()
-  const [status, setStatus] = useState<Status>()
-  const [history, setHistory] = useState<Series[]>([])
-  const [detail, setDetail] = useState<Detail>()
-  const [error, setError] = useState('')
   const [selected, select] = useState<string>()
   const [isolated, isolate] = useState(true)
   const [closed, close] = useState<'exit' | 'start'>()
   const [sending, send] = useState(false)
+  const { status, setStatus, history, detail, error } = useMonitoring(!!closed || sending, page === 'results')
   const busy = !status || status.busy || sending || !!error
   const prepared = status?.prepared
   const job = status?.job
   const running = status?.running
   const previous = history.find((item) => item.id === prepared?.id)
-  useEffect(() => {
-    if (closed || sending) return
-    let cancelled = false
-    let timer: number
-    let historyLoaded = false
-    // Stop reading archives during a measurement and poll only its progress.
-    async function refresh() {
-      let delay = statusInterval
-      try {
-        const state: Status = await request('status')
-        if (cancelled) return
-        setStatus(state)
-        if (state.busy) historyLoaded = false
-        if (state.running) {
-          const current = await request('progress?id=' + encodeURIComponent(state.running))
-          if (cancelled) return
-          setDetail(current)
-          setHistory((old) => [current, ...old.filter((item) => item.id !== current.id)])
-        } else if (!state.busy && !historyLoaded) {
-          const items = await request('history')
-          if (!cancelled) {
-            setHistory(items)
-            historyLoaded = true
-          }
-        } else if (state.busy) delay = checkInterval
-        if (!cancelled) setError('')
-      } catch (reason) {
-        if (!cancelled) setError(String(reason))
-      }
-      if (!cancelled && !document.hidden) timer = window.setTimeout(refresh, delay)
-    }
-    // Resume immediately after the user returns to the dashboard.
-    function visible() {
-      clearTimeout(timer)
-      if (!document.hidden) refresh()
-    }
-    visible()
-    document.addEventListener('visibilitychange', visible)
-    return () => {
-      cancelled = true
-      clearTimeout(timer)
-      document.removeEventListener('visibilitychange', visible)
-    }
-  }, [closed, sending])
   useEffect(() => {
     let ignore = false
     setPlan(undefined)
@@ -114,7 +68,7 @@ export default function Dashboard({ dark, toggle }: { dark: boolean; toggle: () 
       }
       if (action === 'start' && isolated) message.warning('Изоляция не подтверждена. Проверьте журнал серии.')
       setStatus((old) => old && { ...old, job: result, busy: true })
-      show(5)
+      show('terminal')
     } catch (reason) {
       message.error(String(reason))
     } finally {
@@ -186,7 +140,7 @@ export default function Dashboard({ dark, toggle }: { dark: boolean; toggle: () 
       )}
       <ActivityStatus job={job} current={current} page={page} show={show} />
       <Suspense fallback={<Spin />}>
-        {page === 0 && (
+        {page === 'overview' && (
           <Overview
             config={config}
             plan={plan}
@@ -197,7 +151,7 @@ export default function Dashboard({ dark, toggle }: { dark: boolean; toggle: () 
             show={show}
           />
         )}
-        {page === 1 && (
+        {page === 'settings' && (
           <Config
             onDirty={setDirty}
             config={config}
@@ -209,8 +163,8 @@ export default function Dashboard({ dark, toggle }: { dark: boolean; toggle: () 
           />
         )}
 
-        {page === 2 && <Checks config={config} busy={busy} run={run} />}
-        {page === 3 && (
+        {page === 'checks' && <Checks config={config} busy={busy} run={run} />}
+        {page === 'experiment' && (
           <Experiment
             config={config}
             plan={plan}
@@ -223,9 +177,9 @@ export default function Dashboard({ dark, toggle }: { dark: boolean; toggle: () 
             isolate={isolate}
           />
         )}
-        {page === 4 && !busy && <Results id={selected} />}
-        {page === 4 && busy && <Alert title="Аналитика доступна после освобождения стенда." />}
-        {page === 5 && (
+        {page === 'results' && !busy && <Results history={history} id={selected} />}
+        {page === 'results' && busy && <Alert title="Аналитика доступна после освобождения стенда." />}
+        {page === 'terminal' && (
           <Terminal key={job?.started} job={job ?? null} history={history} active={running ?? null} />
         )}
       </Suspense>

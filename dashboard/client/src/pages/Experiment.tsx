@@ -1,6 +1,8 @@
+import { duration } from '../shared/duration'
+import type { Page } from '../shared/pages'
 import { Alert, App, Button, Card, Descriptions, Empty, Flex, Radio, Tooltip, Typography } from 'antd'
 import { Play } from 'lucide-react'
-import { Status, Plan, Series, limit, duration } from './api'
+import { Status, Plan, Series, limit } from '../shared/api'
 
 // Prepare a new series or continue the selected snapshot.
 export default function Experiment({
@@ -19,7 +21,7 @@ export default function Experiment({
   prepared?: Status['prepared']
   previous?: Series
   busy: boolean
-  show: (page: number) => void
+  show: (page: Page) => void
   run: (action: string) => Promise<void>
   isolated: boolean
   isolate: (value: boolean) => void
@@ -32,7 +34,7 @@ export default function Experiment({
         title="Подготовка новой серии"
         extra={
           <Tooltip title="Изменить параметры новой серии">
-            <Button onClick={() => show(1)}>Настройки</Button>
+            <Button onClick={() => show('settings')}>Настройки</Button>
           </Tooltip>
         }
       >

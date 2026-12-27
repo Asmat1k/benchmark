@@ -1,4 +1,3 @@
-export type Series = { id: string; complete: number; total: number; report: boolean }
 export type Run = {
   run_id: string
   profile: string

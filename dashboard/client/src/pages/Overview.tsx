@@ -1,6 +1,8 @@
+import { duration } from '../shared/duration'
+import type { Page } from '../shared/pages'
 import { Button, Card, Col, Flex, Row, Statistic, Table, Tag, Tooltip } from 'antd'
 import { ArrowRight, ChevronRight, ClipboardCheck, Settings2, ShieldCheck } from 'lucide-react'
-import { Plan, Series, duration } from './api'
+import { Plan, Series } from '../shared/api'
 
 // Summarize the selected plan and recent series.
 export default function Overview({
@@ -18,7 +20,7 @@ export default function Overview({
   busy: boolean
   running?: string | null
   select: (id?: string) => void
-  show: (page: number) => void
+  show: (page: Page) => void
 }) {
   return (
     <>
@@ -34,7 +36,7 @@ export default function Overview({
             </Flex>
           </div>
           <Tooltip title="Открыть файл и изменить план серии.">
-            <Button icon={<Settings2 size={16} />} onClick={() => show(1)}>
+            <Button icon={<Settings2 size={16} />} onClick={() => show('settings')}>
               Настроить
             </Button>
           </Tooltip>
@@ -63,18 +65,18 @@ export default function Overview({
       <Row gutter={[18, 18]}>
         {(
           [
-            [ClipboardCheck, 'Проверки стенда', 'Сборка, сеть, TLS и пробные измерения', 2],
-            [ShieldCheck, 'Изолированный запуск', 'Отключение панели при старте серии', 3],
+            [ClipboardCheck, 'Проверки стенда', 'Сборка, сеть, TLS и пробные измерения', 'checks'],
+            [ShieldCheck, 'Изолированный запуск', 'Отключение панели при старте серии', 'experiment'],
           ] as const
-        ).map(([Icon, title, description, index]) => (
+        ).map(([Icon, title, description, destination]) => (
           <Col xs={24} lg={12} key={String(title)}>
-            <Card hoverable className="shortcut" onClick={() => show(Number(index))}>
+            <Card hoverable className="shortcut" onClick={() => show(destination)}>
               <Flex align="center" gap={16}>
                 <span className="tile">{<Icon />}</span>
                 <div style={{ flex: 1 }}>
                   <Tooltip
                     title={
-                      index === 2
+                      destination === 'checks'
                         ? 'Выбрать проверку или запустить базовый набор.'
                         : 'Выбрать режим и запустить подготовленную серию.'
                     }
@@ -100,7 +102,7 @@ export default function Overview({
               disabled={busy}
               onClick={() => {
                 select(undefined)
-                show(4)
+                show('results')
               }}
             >
               Все результаты <ArrowRight size={15} />
@@ -124,7 +126,7 @@ export default function Overview({
                     disabled={busy}
                     onClick={() => {
                       select(item.id)
-                      show(4)
+                      show('results')
                     }}
                   >
                     {item.id}

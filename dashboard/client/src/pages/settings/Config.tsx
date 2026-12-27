@@ -1,8 +1,9 @@
+import type { Plan } from '../../shared/api'
 import { useEffect, useState } from 'react'
 import { RotateCcw, Save } from 'lucide-react'
 import { Alert, Button, Card, ConfigProvider, Flex, Input, Modal, Select, Tooltip, Typography } from 'antd'
 import ConfigForm from './ConfigForm'
-import { type FileState, type Plan, request, templatePath, values } from './configApi'
+import { type FileState, request, templatePath, values } from './configApi'
 
 type Props = {
   onDirty: (value: boolean) => void
@@ -168,10 +169,7 @@ export default function Config({ onDirty, config, onConfig, busy }: Props) {
           </Button>
         </Tooltip>
         <Tooltip title="Вернуть все значения из benchmark.yaml. Файл изменится только после сохранения.">
-          <Button
-            disabled={locked || source === file.template}
-            onClick={restoreDefaults}
-          >
+          <Button disabled={locked || source === file.template} onClick={restoreDefaults}>
             По умолчанию
           </Button>
         </Tooltip>

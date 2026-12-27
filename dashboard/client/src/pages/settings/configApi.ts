@@ -1,14 +1,7 @@
 import { parseDocument } from 'yaml'
 import { sections } from './fields'
 
-export type Plan = {
-  runs: number
-  sessions: number
-  series_budget_seconds: number
-  warmup_seconds: number
-  measurement_seconds: number
-  frequency_hz: number
-}
+import type {Plan} from '../../shared/api'
 export type FileState = { source: string; files: string[]; template: string; plan: Plan | null; problem?: string }
 export const templatePath = 'configs/benchmark.yaml'
 
