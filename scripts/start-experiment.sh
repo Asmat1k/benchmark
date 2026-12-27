@@ -19,9 +19,5 @@ SERIES_TLS_DIR="$PWD/build/series-tls/$(basename "$series")"
 export SERIES_TLS_DIR
 test -f "$SERIES_TLS_DIR/server/good/cert.pem"
 
-set -- make experiment SERIES_DIR="$series" ALLOW_REAL_EXPERIMENTS=yes
-if [ "$(uname -s)" = Darwin ]; then
-  set -- caffeinate -ims "$@"
-fi
-nohup "$@" >> "$series/overnight.log" 2>&1 < /dev/null &
+nohup make experiment SERIES_DIR="$series" ALLOW_REAL_EXPERIMENTS=yes >> "$series/overnight.log" 2>&1 < /dev/null &
 printf 'Started PID: %s\nSeries: %s\nLog: %s/overnight.log\n' "$!" "$series" "$series"

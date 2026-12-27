@@ -432,13 +432,6 @@ def preflight(directory):
             argv, check=True, capture_output=True, text=True, timeout=timeout
         ).stdout
 
-    if sys.platform == "darwin":
-        if "AC Power" not in command(["pmset", "-g", "batt"]):
-            raise ValueError("AC power required")
-        if '"AppleClamshellState" = No' not in command(
-            ["ioreg", "-r", "-k", "AppleClamshellState", "-d", "4"]
-        ):
-            raise ValueError("open lid required")
     minimum = 10 * 1024**3
     if shutil.disk_usage(directory).free < minimum:
         raise ValueError("host disk below 10 GiB free")

@@ -27,20 +27,11 @@ CHECKS = (*ALL, "docker-test", "python-test", "analysis-test", "acceptance-test"
           "controller-test", "comparison-test", "quick", "quick-integration", "quick-calibration")
 
 
-# Inspect the executor's open files without competing for its nonblocking lock.
+# Identify the active series from Linux file locks.
 def running():
     paths = list(MAIN.glob("*/execution.flock"))
     if not paths:
         return None
-    if sys.platform == "darwin":
-        result = subprocess.run(
-            ["/usr/sbin/lsof", "-nP", "-Fn", "-a", "-c", "/python/i", *paths],
-            text=True, capture_output=True,
-        )
-        if result.returncode not in (0, 1) or result.stderr:
-            raise OSError("Не удалось проверить состояние измерений через lsof.")
-        opened = {Path(row[1:]) for row in result.stdout.splitlines() if row.startswith("n")}
-        return next((path.parent.name for path in paths if path in opened), None)
     held = set()
     for line in Path("/proc/locks").read_text().splitlines():
         fields = line.split()
@@ -96,8 +87,7 @@ def experiment(series, env):
     if not (tls / "server/good/cert.pem").is_file():
         raise ValueError("Сертификат серии отсутствует. Подготовьте новую серию.")
     env["SERIES_TLS_DIR"] = str(tls)
-    prefix = ["caffeinate", "-ims"] if sys.platform == "darwin" else []
-    return prefix + ["make", "experiment", f"SERIES_DIR=results/main/{series}", "ALLOW_REAL_EXPERIMENTS=yes"]
+    return ["make", "experiment", f"SERIES_DIR=results/main/{series}", "ALLOW_REAL_EXPERIMENTS=yes"]
 
 
 class Jobs:

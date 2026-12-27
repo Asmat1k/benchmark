@@ -1,6 +1,5 @@
 import contextlib
 import fcntl
-import subprocess
 import sys
 from pathlib import Path
 
@@ -33,46 +32,14 @@ def advance(directory, schedule, run):
 # Hold the shared measurement lock for this operation.
 @contextlib.contextmanager
 def measurement_lock():
-    if sys.platform == "darwin":
-        process = subprocess.Popen(
-            [
-                "docker",
-                "run",
-                "--rm",
-                "-i",
-                "--network",
-                "none",
-                "-v",
-                f"{Path.cwd()}:/bench",
-                "-w",
-                "/bench",
-                "wswt-bench-analyzer:dev",
-                "python",
-                "-B",
-                "-m",
-                "execution.series",
-                "hold",
-            ],
-            stdin=subprocess.PIPE,
-            stdout=subprocess.PIPE,
-            text=True,
-        )
+    path = Path("build/measurement.flock")
+    path.parent.mkdir(exist_ok=True)
+    with path.open("a") as handle:
+        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
         try:
-            if process.stdout.readline().strip() != "locked":
-                raise BlockingIOError("Measurement lock held")
             yield
         finally:
-            process.stdin.close()
-            process.wait()
-    else:
-        path = Path("build/measurement.flock")
-        path.parent.mkdir(exist_ok=True)
-        with path.open("a") as handle:
-            fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            try:
-                yield
-            finally:
-                fcntl.flock(handle, fcntl.LOCK_UN)
+            fcntl.flock(handle, fcntl.LOCK_UN)
 
 
 # Compute context snapshot.
