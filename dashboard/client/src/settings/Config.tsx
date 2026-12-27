@@ -1,0 +1,283 @@
+import { useEffect, useState } from 'react'
+import { RotateCcw, Save } from 'lucide-react'
+import { Alert, Button, Card, ConfigProvider, Flex, Input, Modal, Select, Tooltip, Typography } from 'antd'
+import ConfigForm from './ConfigForm'
+import { type FileState, type Plan, request, templatePath, values } from './configApi'
+
+type Props = {
+  onDirty: (value: boolean) => void
+  config: string
+  onConfig: (path: string) => void
+  busy: boolean
+}
+
+// Edit a draft while preserving YAML comments and immutable series settings.
+export default function Config({ onDirty, config, onConfig, busy }: Props) {
+  const [file, setFile] = useState<FileState>()
+  const [source, setSource] = useState('')
+  const [section, setSection] = useState('experiment')
+  const [name, setName] = useState('')
+  const [problem, setProblem] = useState('')
+  const [status, setStatus] = useState('')
+  const [plan, setPlan] = useState<Plan | null>(null)
+  const [pending, setPending] = useState(false)
+  const [reset, setReset] = useState(0)
+  const [raw, setRaw] = useState(false)
+  const [changes, setChanges] = useState<string[]>()
+  const dirty = file && source !== file.source
+  useEffect(() => onDirty(!!dirty), [dirty, onDirty])
+  const destination = 'configs/' + name + '.yaml'
+  const locked = busy || pending
+  // Load a file as an editable draft with the original retained for conflict detection.
+  function load(data: FileState, path: string) {
+    setReset((count) => count + 1)
+    setFile(data)
+    setName(path === templatePath ? 'custom' : path.slice(8, -5))
+    setSource(data.source)
+    setPlan(data.plan)
+    setProblem(data.problem || '')
+    setRaw(!data.plan)
+    setChanges(undefined)
+  }
+
+  useEffect(() => {
+    let active = true
+    setFile(undefined)
+    setProblem('')
+    request(config)
+      .then((data) => {
+        if (active) load(data, config)
+      })
+      .catch((error) => {
+        if (active) setProblem(error.message)
+      })
+    return () => {
+      active = false
+    }
+  }, [config])
+
+  // Discard validation results whenever the text changes.
+  function edit(text: string) {
+    setSource(text)
+    setPlan(null)
+    setStatus('')
+    setChanges(undefined)
+    setProblem('')
+  }
+
+  // Restore the template in memory while retaining the selected file for saving or undo.
+  async function restoreDefaults() {
+    setPending(true)
+    try {
+      const defaults = config === templatePath ? file! : await request(templatePath)
+      edit(defaults.source)
+      setPlan(defaults.plan)
+      setReset((count) => count + 1)
+      setRaw(!defaults.plan)
+      setProblem(defaults.problem || '')
+      if (defaults.plan) setStatus('Восстановлены значения по умолчанию.')
+    } catch (error) {
+      setProblem(String(error))
+    } finally {
+      setPending(false)
+    }
+  }
+
+  // Check the plan before showing the changes or committing a reviewed draft.
+  async function check(action: 'preview' | 'review' | 'save') {
+    setProblem('')
+    setStatus('')
+    setPending(true)
+    try {
+      const preview = action !== 'save'
+      const original = destination === config ? file?.source : undefined
+      const result = await request(destination, { source, original, preview })
+      setPlan(result.plan)
+      if (action === 'save') {
+        load(result, destination)
+        onConfig(destination)
+        setStatus('Сохранено в ' + destination)
+      } else {
+        setRaw(false)
+        setStatus('План проверен')
+        if (action === 'review') {
+          const before = file?.plan ? values(file.source) : new Map()
+          setChanges(
+            [...values(source)]
+              .filter(([key, value]) => before.get(key) !== value)
+              .map(([key, value]) => key + '   ' + (before.get(key) ?? '—') + ' → ' + value),
+          )
+        }
+      }
+    } catch (error) {
+      setProblem(String(error instanceof Error ? error.message : error))
+    } finally {
+      setPending(false)
+    }
+  }
+
+  if (!file)
+    return problem ? (
+      <Alert
+        type="error"
+        title={problem}
+        action={
+          config !== templatePath && (
+            <Tooltip title="Загрузить исходный файл benchmark.yaml.">
+              <Button onClick={() => onConfig(templatePath)}>Открыть шаблон</Button>
+            </Tooltip>
+          )
+        }
+      />
+    ) : (
+      <Card loading />
+    )
+  return (
+    <Flex vertical gap="middle">
+      <Flex wrap align="center" gap="small">
+        <Select
+          aria-label="Файл конфигурации"
+          disabled={locked}
+          style={{ width: 280, maxWidth: '100%' }}
+          value={config}
+          options={file.files.map((value) => ({ value }))}
+          onChange={(path) => {
+            if (!dirty || confirm('Отменить изменения и открыть другой файл?')) {
+              setStatus('')
+              onConfig(path)
+            }
+          }}
+        />
+        <Tooltip
+          title={raw ? 'Проверить YAML и открыть поля формы.' : 'Открыть текст настроек для ручной правки.'}
+        >
+          <Button disabled={locked} onClick={() => (raw ? check('preview') : setRaw(true))}>
+            {raw ? 'К форме' : 'YAML'}
+          </Button>
+        </Tooltip>
+        <Tooltip title="Вернуть последнюю сохранённую версию выбранного файла.">
+          <Button
+            disabled={!dirty || pending}
+            onClick={() => {
+              load(file, config)
+              setStatus('')
+            }}
+            icon={<RotateCcw size={15} />}
+          >
+            Отменить правки
+          </Button>
+        </Tooltip>
+        <Tooltip title="Вернуть все значения из benchmark.yaml. Файл изменится только после сохранения.">
+          <Button
+            disabled={locked || source === file.template}
+            onClick={restoreDefaults}
+          >
+            По умолчанию
+          </Button>
+        </Tooltip>
+      </Flex>
+      <Card size="small">
+        <Flex wrap gap="middle" align="center">
+          {plan ? (
+            <>
+              <Typography.Text strong>Запусков {plan.runs}</Typography.Text>
+              <span>Сессий {plan.sessions}</span>
+              <span>{Number(plan.frequency_hz.toFixed(2))} Гц</span>
+              <span>Прогрев {plan.warmup_seconds} с</span>
+              <span>Измерение {plan.measurement_seconds} с</span>
+              <span>Бюджет {Math.round((plan.series_budget_seconds / 60) * 10) / 10} мин</span>
+            </>
+          ) : (
+            <Typography.Text type="secondary">Проверьте изменения для расчёта плана</Typography.Text>
+          )}
+          <Tooltip title="Проверить настройки и рассчитать число запусков и длительность фаз без запуска стенда.">
+            <Button style={{ marginLeft: 'auto' }} disabled={locked} onClick={() => check('preview')}>
+              Проверить план
+            </Button>
+          </Tooltip>
+        </Flex>
+      </Card>
+      {problem && !changes && (
+        <Alert showIcon type="error" title="Проверьте параметры" description={problem} />
+      )}
+      {status && <Alert showIcon type="success" title={status} />}
+      <ConfigProvider componentDisabled={locked}>
+        <Card>
+          {raw ? (
+            <Input.TextArea
+              aria-label="Редактор YAML"
+              spellCheck={false}
+              value={source}
+              rows={22}
+              style={{ fontFamily: 'monospace' }}
+              onChange={(event) => edit(event.target.value)}
+            />
+          ) : (
+            <ConfigForm
+              source={source}
+              edit={edit}
+              section={section}
+              setSection={setSection}
+              problem={problem}
+              locked={locked}
+              reset={reset}
+            />
+          )}
+        </Card>
+        <Card size="small">
+          <Flex gap="small" vertical>
+            <Flex wrap gap="small">
+              <Input
+                prefix="configs/"
+                suffix=".yaml"
+                aria-label="Имя файла"
+                value={name}
+                style={{ width: 280, maxWidth: '100%' }}
+                onChange={(event) => {
+                  setName(event.target.value)
+                  setChanges(undefined)
+                }}
+              />
+              <Tooltip
+                title={
+                  destination === config
+                    ? 'Проверить изменения перед обновлением файла.'
+                    : 'Проверить настройки перед сохранением в новый файл.'
+                }
+              >
+                <Button
+                  icon={<Save size={16} />}
+                  type="primary"
+                  disabled={locked || !name || destination === templatePath}
+                  onClick={() => check('review')}
+                >
+                  {destination === config ? 'Сохранить' : 'Сохранить копию'}
+                </Button>
+              </Tooltip>
+            </Flex>
+            <Typography.Text type="secondary">
+              Шаблон benchmark.yaml доступен для чтения. Для новой копии укажите свободное имя латиницей.
+            </Typography.Text>
+          </Flex>
+        </Card>
+      </ConfigProvider>
+      <Modal
+        title={'Сохранить ' + destination + '?'}
+        open={!!changes}
+        okText={<Tooltip title="Записать проверенные настройки в выбранный файл.">Сохранить</Tooltip>}
+        cancelText="Отмена"
+        confirmLoading={pending}
+        okButtonProps={{ disabled: locked }}
+        onOk={() => check('save')}
+        onCancel={() => !pending && setChanges(undefined)}
+      >
+        <Typography.Paragraph>
+          <pre style={{ maxHeight: '50vh', overflow: 'auto' }}>
+            {changes?.join('\n') || 'Значения параметров совпадают с исходными.'}
+          </pre>
+        </Typography.Paragraph>
+        {problem && <Alert type="error" title={problem} />}
+      </Modal>
+    </Flex>
+  )
+}

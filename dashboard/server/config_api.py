@@ -7,7 +7,7 @@ from threading import Lock
 
 import yaml
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 CONFIGS = ROOT / "configs"
 TEMPLATE = "configs/benchmark.yaml"
 NAME = re.compile(r"[A-Za-z0-9_-]+\.yaml")

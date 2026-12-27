@@ -15,8 +15,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qsl, urlsplit
 
-ROOT = Path(__file__).resolve().parents[1]
-DIST = ROOT / "dashboard/dist"
+ROOT = Path(__file__).resolve().parents[2]
+DIST = ROOT / "dashboard/client/dist"
 MAIN = ROOT / "results/main"
 LATEST = ROOT / "build/latest-experiment"
 LIMIT_SECONDS = 1800

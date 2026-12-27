@@ -1,0 +1,191 @@
+import { useState } from 'react'
+import { App, Button, Flex, Layout, Grid, Menu, Tag, Tooltip } from 'antd'
+import {
+  Activity,
+  ChartNoAxesCombined,
+  CircleHelp,
+  ClipboardCheck,
+  FlaskConical,
+  LayoutDashboard,
+  Moon,
+  Settings2,
+  SquareTerminal,
+  Sun,
+  LogOut,
+  PanelLeftClose,
+  PanelLeftOpen,
+} from 'lucide-react'
+import { Status } from './api'
+const sections = ['Обзор', 'Настройки', 'Проверки', 'Эксперимент', 'Результаты', 'Терминал']
+const menu = [
+  LayoutDashboard,
+  Settings2,
+  ClipboardCheck,
+  FlaskConical,
+  ChartNoAxesCombined,
+  SquareTerminal,
+].map((Icon, index) => ({ key: String(index), label: sections[index], icon: <Icon size={18} /> }))
+
+// Render responsive navigation and the dashboard controls.
+export default function Navigation({
+  page,
+  show,
+  waiting,
+  sending,
+  exitDashboard,
+  dark,
+  toggle,
+  error,
+  status,
+  busy,
+  children,
+}: {
+  page: number
+  show: (page: number) => void
+  waiting: boolean
+  sending: boolean
+  exitDashboard: () => void
+  dark: boolean
+  toggle: () => void
+  error: string
+  status?: Status
+  busy: boolean
+  children: React.ReactNode
+}) {
+  const { modal } = App.useApp()
+  const desktop = Grid.useBreakpoint().lg
+  const [compact, setCompact] = useState(false)
+  const [mobileOpen, setMobileOpen] = useState(false)
+  const collapsed = desktop ? compact : !mobileOpen
+  const menuAction = collapsed ? 'Развернуть меню' : 'Свернуть меню'
+  return (
+    <Layout style={{ minHeight: '100vh' }}>
+      <Layout.Sider
+        theme={dark ? 'dark' : 'light'}
+        width={228}
+        trigger={null}
+        collapsedWidth={desktop ? 80 : 0}
+        collapsed={collapsed}
+      >
+        <div className="brand">
+          <Activity size={29} />
+          {!collapsed && 'Benchmark'}
+          {!desktop && (
+            <Button
+              aria-label="Закрыть меню"
+              type="text"
+              icon={<PanelLeftClose size={18} />}
+              onClick={() => setMobileOpen(false)}
+            />
+          )}
+        </div>
+        <Menu
+          mode="inline"
+          selectedKeys={[String(page)]}
+          items={menu}
+          onClick={({ key }) => {
+            setMobileOpen(false)
+            show(Number(key))
+          }}
+        />
+      </Layout.Sider>
+      <Layout>
+        <Layout.Header>
+          <Flex justify="space-between" align="center">
+            <Flex gap={10} align="center">
+              <Tooltip title={menuAction}>
+                <Button
+                  aria-label={menuAction}
+                  aria-expanded={!collapsed}
+                  type="text"
+                  icon={collapsed ? <PanelLeftOpen size={20} /> : <PanelLeftClose size={20} />}
+                  onClick={() => (desktop ? setCompact(!compact) : setMobileOpen(true))}
+                />
+              </Tooltip>
+              <span className="location">Локальный стенд</span>
+            </Flex>
+            <Flex align="center" gap={12}>
+              <Tag color={error ? 'red' : busy ? 'gold' : 'green'}>
+                {error ? 'Нет связи' : !status ? 'Подключение' : busy ? 'Стенд занят' : 'Нет активных задач'}
+              </Tag>
+              <Tooltip
+                title={
+                  waiting
+                    ? 'Дождитесь окончания проверки или подготовки.'
+                    : 'Остановить сервер панели. Серия продолжит работу.'
+                }
+              >
+                <Button
+                  aria-label="Выйти"
+                  type="text"
+                  disabled={sending || waiting}
+                  icon={<LogOut size={18} />}
+                  onClick={exitDashboard}
+                >
+                  {desktop ? 'Выйти' : null}
+                </Button>
+              </Tooltip>
+              <Tooltip title="Как начать">
+                <Button
+                  aria-label="Справка"
+                  type="text"
+                  icon={<CircleHelp size={20} />}
+                  onClick={() =>
+                    modal.info({
+                      title: 'Первый эксперимент',
+                      content: (
+                        <>
+                          <p>
+                            Для короткой серии выберите один профиль, один блок и одну сессию. Задайте до 1800
+                            секунд и сохраните копию.
+                          </p>
+                          <p>
+                            Включите Docker с Linux ARM64, подключите Mac к питанию и оставьте крышку
+                            открытой. Для допуска нужны 2 CPU, 4 109 484 032 байта памяти Docker и 10 ГиБ
+                            свободного места на хосте и в Docker.
+                          </p>
+                          <p>
+                            Подготовьте серию в разделе «Эксперимент». Запустите её в течение суток. Паузы
+                            входят в бюджет.
+                          </p>
+                        </>
+                      ),
+                    })
+                  }
+                />
+              </Tooltip>
+              <Tooltip title="Переключить светлую и тёмную темы.">
+                <Button
+                  type="text"
+                  aria-label="Сменить тему"
+                  icon={dark ? <Sun size={20} /> : <Moon size={20} />}
+                  onClick={toggle}
+                />
+              </Tooltip>
+            </Flex>
+          </Flex>
+        </Layout.Header>
+        <Layout.Content>
+          <Flex vertical gap={20}>
+            <Flex align="center" justify="space-between" wrap gap={12}>
+              <h1>{sections[page]}</h1>
+              {page === 0 && (
+                <Tooltip title="Проверить план и подготовить серию перед запуском.">
+                  <Button
+                    type="primary"
+                    size="large"
+                    icon={<FlaskConical size={18} />}
+                    onClick={() => show(3)}
+                  >
+                    Новый эксперимент
+                  </Button>
+                </Tooltip>
+              )}
+            </Flex>
+            {children}{' '}
+          </Flex>
+        </Layout.Content>
+      </Layout>
+    </Layout>
+  )
+}

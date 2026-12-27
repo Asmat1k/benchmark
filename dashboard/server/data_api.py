@@ -7,7 +7,7 @@ from pathlib import Path
 
 import config_api
 
-MAIN = Path(__file__).resolve().parents[1] / "results/main"
+MAIN = Path(__file__).resolve().parents[2] / "results/main"
 CHUNK = 65536
 LOG = re.compile(r"(overnight|analysis\.(stdout|stderr)|execution-logs/[\w-]+\.(stdout|stderr))\.log")
 EXPORT = re.compile(r"(figures/[\w-]+\.(png|svg|pdf)|[\w-]+\.(csv|md|json|npz))")
