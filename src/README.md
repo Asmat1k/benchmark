@@ -63,8 +63,7 @@ docker run --rm --network none -e PYTHONDONTWRITEBYTECODE=1 -e MPLCONFIGDIR=/tmp
 
 | Файл | Назначение |
 |---|---|
-| [calibration_blocks.py](analysis/calibration/calibration_blocks.py) | Агрегация калибровочных блоков |
-| [calibration_observed.py](analysis/calibration/calibration_observed.py) | Проверка наблюдённых характеристик профиля |
+| [calibration_observed.py](analysis/calibration/calibration_observed.py) | Проверка задержек, потерь и качества отправки, диагностика дрейфа RTT |
 | [sender_quality.py](analysis/calibration/sender_quality.py) | Оценка качества UDP-отправителя |
 
 Тесты `test_*.py` лежат рядом. Из корня: `PYTHONPATH=src/analysis python3 -m unittest discover -s src/analysis/calibration -t src/analysis -v` (нужны зависимости анализатора). Общие команды и ограничения набора — в [README анализатора](#analysis).
