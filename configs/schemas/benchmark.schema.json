@@ -113,9 +113,8 @@
     "calibration": {
       "type": "object",
       "additionalProperties": false,
-      "required": ["method", "probe_slots", "window_slots", "loss_tolerance_pp", "margin_ms", "max_bandwidth_fraction_exclusive", "rate_min_mbit_s", "rate_max_mbit_s", "shadow_phases", "shadow_window_slots", "shadow_max_marked", "sender_overdue_ms"],
+      "required": ["probe_slots", "window_slots", "loss_tolerance_pp", "margin_ms", "max_bandwidth_fraction_exclusive", "rate_min_mbit_s", "rate_max_mbit_s", "shadow_phases", "shadow_window_slots", "shadow_max_marked", "sender_overdue_ms"],
       "properties": {
-        "method": {"const": "observed-profile-check-v1"},
         "probe_slots": {"type": "integer", "minimum": 5},
         "window_slots": {"$ref": "#/$defs/positive"},
         "loss_tolerance_pp": {"$ref": "#/$defs/percentage"},

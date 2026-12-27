@@ -160,7 +160,7 @@ def collection_plan():
         for direction in ("forward", "reverse")
     ]
     return dict(
-        method=plan["calibration"],
+        calibration=plan["calibration"],
         collections=[
             dict(
                 name=name, forward_seed=seed + 2 * i + 2, reverse_seed=seed + 2 * i + 3
@@ -187,23 +187,10 @@ def package(directory, review_path, env_path):
         "calibration preregistered plan mismatch",
     )
     review = read(review_path)
-    method = read(directory / "collection-plan.json")["method"]["method"]
-    from calibration.calibration_observed import METHOD as OBSERVED_METHOD
-
-    if method == OBSERVED_METHOD:
-        require(
-            review.get("trace_review", {}).get("observed_period_reviewed") is True,
-            "explicit observed-period review required",
-        )
-    else:
-        require(
-            all(
-                isinstance(review.get("assumptions", {}).get(k), str)
-                and review["assumptions"][k].strip()
-                for k in ("stationarity", "short_memory", "bernoulli_loss")
-            ),
-            "process assumptions rationale required",
-        )
+    require(
+        review.get("trace_review", {}).get("observed_period_reviewed") is True,
+        "explicit observed-period review required",
+    )
     require(
         review["collection_id"] == directory.name
         and review["reviewer"]
@@ -244,7 +231,6 @@ def package(directory, review_path, env_path):
             path = directory / f"saturation-{loss}-{direction}"
             saturation.append(rate(path, direction, loss / 100))
     values = dict(
-        method=method,
         echo=echo,
         egress=egress,
         saturation=saturation,

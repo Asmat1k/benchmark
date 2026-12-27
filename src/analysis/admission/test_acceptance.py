@@ -173,6 +173,9 @@ class AcceptanceTests(unittest.TestCase):
     # Compute probe.
     def probe(self, returned=10000, rtt=1):
         return dict(
+            sent=10000,
+            frame_bytes=256,
+            frequency_hz=100,
             sent_records=[
                 dict(id=i, t_plan_ms=i * 10, t_send_ms=i * 10) for i in range(10000)
             ],
@@ -191,9 +194,6 @@ class AcceptanceTests(unittest.TestCase):
             count = 9801 if key.endswith("p1") else 10000
             echo[key] = dict(
                 collection_id="latency-" + key,
-                sent=10000,
-                frame_bytes=256,
-                frequency_hz=100,
                 rtt_ms=[value] * count,
                 **self.probe(count, value),
             )
@@ -242,7 +242,7 @@ class AcceptanceTests(unittest.TestCase):
         trace_review = {
             k: True
             for k in (
-                "independent_units",
+                "observed_period_reviewed",
                 "mtu_1500",
                 "no_fragmentation",
                 "no_unexpected_overflow",
@@ -351,10 +351,9 @@ class AcceptanceTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "calculation"):
             validate_gate(changed)
         data = read(path)
-        data["trace_review"]["independent_units"] = False
-        payload = read(checked(read(checked(data["collection"]))["payload"]))
-        payload["values"]["trace_review"]["independent_units"] = False
-        self.assertEqual(calibration(data)["status"], "inconclusive")
+        data["trace_review"]["observed_period_reviewed"] = False
+        with self.assertRaisesRegex(ValueError, "explicit observed"):
+            calibration(data)
 
     # Check r1 persisted aa monitoring roundtrip.
     def test_r1_persisted_aa_monitoring_roundtrip(self):

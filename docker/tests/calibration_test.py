@@ -27,7 +27,6 @@ class Calibration(unittest.TestCase):
     def test_observed_package_requires_saved_plan_and_explicit_review(self):
         from unittest.mock import patch
         import calibration_report
-        from calibration.calibration_observed import METHOD
 
         with tempfile.TemporaryDirectory() as tmp:
             directory = Path(tmp) / "collection"
@@ -63,7 +62,6 @@ class Calibration(unittest.TestCase):
             # Supply the inline callback for this operation.
             with (
                 patch("measurement.raw.read", side_effect=read),
-                patch("calibration_report.collection_plan", return_value=plan),
                 patch("admission.admission.sources", return_value={}),
                 patch(
                     "admission.admission.ref",
@@ -75,6 +73,12 @@ class Calibration(unittest.TestCase):
                 ),
                 patch("calibration_report.rate", return_value={}),
             ):
+                settings = plan.pop("calibration")
+                with self.assertRaisesRegex(ValueError, "preregistered plan mismatch"):
+                    calibration_report.package(
+                        directory, Path("review.json"), Path("ENV.json")
+                    )
+                plan["calibration"] = settings
                 review["trace_review"]["observed_period_reviewed"] = False
                 with self.assertRaisesRegex(
                     ValueError, "explicit observed-period review"
@@ -87,7 +91,8 @@ class Calibration(unittest.TestCase):
                     directory, Path("review.json"), Path("ENV.json")
                 )
             payload = json.loads((directory / "publication/primary.json").read_text())
-            self.assertEqual(payload["values"]["method"], METHOD)
+            self.assertNotIn("method", payload["values"])
+            self.assertNotIn("method", plan["calibration"])
             self.assertTrue(
                 payload["values"]["trace_review"]["observed_period_reviewed"]
             )

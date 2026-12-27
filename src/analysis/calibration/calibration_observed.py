@@ -1,6 +1,7 @@
+import math
+
 import numpy as np
 
-from calibration.calibration_blocks import process_diagnostics
 from measurement.raw import require
 from runtime_config import config
 from calibration.sender_quality import evaluate, percentile
@@ -152,10 +153,60 @@ def sender_check(probe, lossy):
     return result
 
 
+# Compute process diagnostics.
+def process_diagnostics(values):
+    values = np.asarray(values, dtype=float)
+    available = np.isfinite(values)
+    require(available.any(), "no returned RTT")
+    series = dict(
+        survival=available.astype(float),
+        rtt=np.where(available, values, np.nanmedian(values)),
+    )
+    result = {}
+    width = config("plan")["calibration"]["window_slots"]
+    suspect = False
+    for label, ordered in series.items():
+        centered = ordered - np.mean(ordered)
+        variance = float(centered @ centered)
+        correlations = {
+            str(lag): float(centered[:-lag] @ centered[lag:] / variance)
+            if variance
+            else 0.0
+            for lag in (width, 2 * width, 4 * width)
+            if lag < len(values)
+        }
+        flagged = any(
+            abs(value) > 3.5 / math.sqrt(len(values) - int(lag))
+            for lag, value in correlations.items()
+        )
+        result[label] = dict(long_lag=correlations, suspect=flagged)
+        suspect |= flagged
+    chunks = [
+        float(np.nanmedian(v)) if np.isfinite(v).any() else None
+        for v in np.array_split(values, math.ceil(len(values) / width))
+    ]
+    complete = all(v is not None for v in chunks)
+    drift = (
+        float(np.polyfit(np.arange(len(chunks)), chunks, 1)[0] * (len(chunks) - 1))
+        if complete and len(chunks) > 1
+        else None
+    )
+    return dict(
+        **result,
+        chunk_medians_ms=chunks,
+        fitted_drift_ms=drift,
+        suspect=bool(
+            suspect
+            or drift is None
+            or abs(drift) > config("thresholds")["calibration_margin_ms"]
+        ),
+        limitation="Correlation and drift describe the observed period only",
+    )
+
+
 # Compute observed intervals.
 def observed_intervals(echo, review):
     settings = config("plan")["calibration"]
-    require(settings["method"] == METHOD, "observed calibration contract")
     count = settings["probe_slots"]
     width = settings["window_slots"]
     require(

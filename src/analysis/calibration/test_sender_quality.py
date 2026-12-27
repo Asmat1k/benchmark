@@ -87,6 +87,7 @@ class SenderQualityTest(unittest.TestCase):
 
         data = AcceptanceTests().calibration_fixture()
         data["echo"]["before"]["sent_records"][100]["t_send_ms"] += 10
+        data["echo"]["before"]["sent_records"][101]["t_send_ms"] += 5
         result = calibration(data)
         self.assertEqual(result["status"], "passed")
         self.assertEqual(len(result["sender_quality"]), 14)

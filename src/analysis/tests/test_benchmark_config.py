@@ -82,6 +82,7 @@ class BenchmarkConfigTests(unittest.TestCase):
             ("pilot_min_blocks_per_profile: 5", "pilot_min_blocks_per_profile: 4"),
             ("correlation_pct: 0", "correlation_pct: 1"),
             ("jitter_ms: 0", "jitter_ms: 11"),
+            ("calibration:", "calibration:\n  method: unknown"),
             ("probe_slots: 10000", "probe_slots: 9999"),
             ("reserve_hz: 100", "reserve_hz: 20"),
             ("max_bandwidth_fraction_exclusive: 0.1", "max_bandwidth_fraction_exclusive: 0"),

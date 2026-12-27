@@ -1,12 +1,12 @@
 import math
 
 import numpy as np
-from scipy.stats import beta, binom
+from scipy.stats import beta
 
 from reporting.inference import bootstrap, nearest_rank, rank_interval
 from measurement.raw import require
 from runtime_config import config
-from calibration.sender_quality import evaluate, policy
+from calibration.sender_quality import evaluate
 from execution.schedule import (
     ACTIVE_MODES,
     MODES,
@@ -71,12 +71,13 @@ def timer_gate(timer):
 def probe_records(probe, enforce_timing=True):
     count = config("plan")["calibration"]["probe_slots"]
     sent, reply = probe["sent_records"], probe["reply_records"]
+    require(reply, "no probe replies")
     require(
         len(sent) == count and len({r["id"] for r in sent}) == count,
         f"complete {count} probe IDs required",
     )
-    quality = evaluate(sent, count)
     if enforce_timing:
+        quality = evaluate(sent, count)
         require(
             quality["status"] == "passed",
             "UDP sender v2: " + "; ".join(quality["reasons"]),
@@ -101,7 +102,7 @@ def calibration(data):
         loss_fidelity,
     )
 
-    observed = data.get("method") == OBSERVED_METHOD
+    require("method" not in data, "calibration does not accept a method selector")
     plan = config("plan")
     count = plan["calibration"]["probe_slots"]
     network = config("profiles")
@@ -113,7 +114,7 @@ def calibration(data):
     require(
         set(data["echo"]) == {"before", "after", *profiles}, "calibration membership"
     )
-    intervals, diagnostics, sender = {}, {}, {}
+    sender = {}
     for key, probe in data["echo"].items():
         require(
             probe["sent"] == count
@@ -122,11 +123,7 @@ def calibration(data):
             "calibration probe contract",
         )
         probe_records(probe, enforce_timing=False)
-        sender[key] = (
-            sender_check(probe, losses.get(key, 0) > 0)
-            if observed
-            else evaluate(probe["sent_records"], count)
-        )
+        sender[key] = sender_check(probe, losses.get(key, 0) > 0)
         require(
             probe["rtt_ms"] == [r["rtt_ms"] for r in probe["reply_records"]],
             "survivor RTT correspondence",
@@ -135,32 +132,8 @@ def calibration(data):
         require(
             all(v >= 0 and math.isfinite(v) for v in probe["rtt_ms"]), "invalid RTT"
         )
-        if not observed:
-            ordered = sorted(probe["rtt_ms"])
-            n = len(ordered)
-            candidates = np.arange((n + 1) // 2 + 1)
-            k = int(candidates[2 * binom.cdf(candidates - 1, n, 0.5) <= 0.025][-1])
-            intervals[key] = (
-                [ordered[k - 1], ordered[n - k]] if k else [-math.inf, math.inf]
-            )
-            diagnostics[key] = dependence(probe["rtt_ms"])
-    block_result = None
-    block_uncertain = False
-    if observed:
-        intervals, diagnostics, observed_result = observed_intervals(
-            data["echo"], data["trace_review"]
-        )
-    elif data.get("method") is not None:
-        from calibration.calibration_blocks import METHOD, intervals as block_intervals
-
-        require(data["method"] == METHOD, "unknown calibration method")
-        intervals, block_diagnostics, block_result, block_uncertain = block_intervals(
-            data["echo"], data["trace_review"]
-        )
-        block_result["dependence"] = block_diagnostics
-    require(
-        data.get("kind") != "real" or block_result is not None or observed,
-        "real calibration requires approved block method",
+    intervals, diagnostics, observed_result = observed_intervals(
+        data["echo"], data["trace_review"]
     )
     shifts = {}
     passed = True
@@ -168,7 +141,7 @@ def calibration(data):
         target = 2 * profiles[profile]["egress_delay_ms"]
         shifts[profile] = {}
         for base in ("before", "after"):
-            if observed and None in intervals[profile] + intervals[base]:
+            if None in intervals[profile] + intervals[base]:
                 shifts[profile][base] = [None, None]
                 passed = False
                 continue
@@ -202,36 +175,12 @@ def calibration(data):
             "egress ID denominator",
         )
         require(len(entered) > 0, "empty egress denominator")
-        interval = (
-            None
-            if observed
-            else exact_binomial(
-                len(dropped), len(entered), 1 - 0.01 / 8 if block_result else 0.99
-            )
-        )
-        p = losses[egress["profile"]]
-        okay = (
-            (len(dropped) == 0)
-            if p == 0
-            else (
-                loss_fidelity(len(dropped), len(entered), p)
-                if observed
-                else interval[0] <= p <= interval[1]
-            )
-        )
+        okay = loss_fidelity(len(dropped), len(entered), losses[egress["profile"]])
         loss.append(
             dict(
                 identity=list(identity),
-                **(
-                    dict(
-                        observed_fraction=len(dropped) / len(entered),
-                        tolerance_pp=plan["calibration"]["loss_tolerance_pp"],
-                    )
-                    if observed
-                    else dict(interval=interval, confidence=1 - 0.01 / 8)
-                    if block_result
-                    else dict(CI99=interval, confidence=0.99)
-                ),
+                observed_fraction=len(dropped) / len(entered),
+                tolerance_pp=plan["calibration"]["loss_tolerance_pp"],
                 count=len(entered),
                 drops=len(dropped),
                 dropped_ids=dropped,
@@ -257,21 +206,18 @@ def calibration(data):
                 forward["collection_id"] == reverse["collection_id"],
                 "egress paired collection",
             )
-            if observed:
-                require(
-                    (
-                        forward["probe"]["sent"],
-                        forward["probe"]["frame_bytes"],
-                        forward["probe"]["frequency_hz"],
-                    )
-                    == (count, plan["frame_bytes"], frequency),
-                    "calibration loss probe contract",
+            require(
+                (
+                    forward["probe"]["sent"],
+                    forward["probe"]["frame_bytes"],
+                    forward["probe"]["frequency_hz"],
                 )
+                == (count, plan["frame_bytes"], frequency),
+                "calibration loss probe contract",
+            )
             sent, returned = probe_records(forward["probe"], enforce_timing=False)
-            sender[f"{profile}-{when}"] = (
-                sender_check(forward["probe"], losses[profile] > 0)
-                if observed
-                else evaluate(forward["probe"]["sent_records"], count)
+            sender[f"{profile}-{when}"] = sender_check(
+                forward["probe"], losses[profile] > 0
             )
             require(
                 set(forward["entered_ids"]) == sent,
@@ -304,10 +250,6 @@ def calibration(data):
         rate = sample["forwarded_bytes"] * 8 / sample["duration_s"] / 1e6
         sample["mbit_s"] = rate
         passed &= thresholds["rate_min_mbit_s"] <= rate <= thresholds["rate_max_mbit_s"]
-    require(
-        data["trace_review"]["independent_units"] in (True, False),
-        "independence assessment required",
-    )
     passed &= all(
         data["trace_review"][key] is True
         for key in (
@@ -329,27 +271,13 @@ def calibration(data):
         data["trace_review"]["main_bandwidth_fraction"]
         < thresholds["max_bandwidth_fraction_exclusive"]
     )
-    uncertain = not data["trace_review"]["independent_units"] or any(
-        d["suspect"] for d in diagnostics.values()
-    )
-    if block_result is not None:
-        uncertain = block_uncertain
-    if observed:
-        uncertain = False
-        passed &= observed_result["complete_windows"]
-    sender_passed = all(v["status"] == "passed" for v in sender.values())
+    passed &= observed_result["complete_windows"]
+    passed &= all(v["status"] == "passed" for v in sender.values())
     return dict(
-        status="failed"
-        if not sender_passed
-        else "inconclusive"
-        if uncertain
-        else "passed"
-        if passed
-        else "failed",
-        sender_criteria_version=OBSERVED_METHOD if observed else policy()["version"],
+        status="passed" if passed else "failed",
+        sender_criteria_version=OBSERVED_METHOD,
         sender_quality=sender,
-        block_inference=block_result,
-        observed_profile=observed_result if observed else None,
+        observed_profile=observed_result,
         intervals=intervals,
         shifts=shifts,
         dependence=diagnostics,

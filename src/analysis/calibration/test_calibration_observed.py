@@ -2,8 +2,10 @@ import copy
 import unittest
 from unittest.mock import patch
 
+import numpy as np
+
 from admission.acceptance import calibration
-from calibration.calibration_observed import METHOD, sender_check
+from calibration.calibration_observed import process_diagnostics, sender_check
 from calibration.sender_quality import evaluate
 from admission import test_acceptance
 from runtime_config import config
@@ -13,13 +15,19 @@ class ObservedCalibrationTests(unittest.TestCase):
     # Create the test fixture.
     def fixture(self):
         data = test_acceptance.AcceptanceTests().calibration_fixture()
-        data.update(method=METHOD, kind="real")
-        for row in data["egress"]:
-            row["probe"].update(sent=10000, frame_bytes=256, frequency_hz=100)
-        data["trace_review"].update(
-            observed_period_reviewed=True, independent_units=False
-        )
+        data["kind"] = "real"
         return data
+
+    # Distinguish random variation from ordered drift and missing windows.
+    def test_ordered_diagnostics(self):
+        values = np.random.Generator(np.random.PCG64(123)).normal(size=10000)
+        self.assertFalse(process_diagnostics(values)["suspect"])
+        self.assertTrue(
+            process_diagnostics(np.arange(10000, dtype=float) / 1000)["suspect"]
+        )
+        self.assertTrue(
+            process_diagnostics(np.r_[np.full(500, np.nan), np.ones(9500)])["suspect"]
+        )
 
     # Apply the configured timer and CPU limits without changing measured data.
     def test_custom_resource_limits(self):
@@ -75,14 +83,13 @@ class ObservedCalibrationTests(unittest.TestCase):
 
     # Check contract all windows and no mutation.
     def test_contract_all_windows_and_no_mutation(self):
-        self.assertEqual(config("plan")["calibration"]["method"], METHOD)
+        self.assertNotIn("method", config("plan")["calibration"])
         data = self.fixture()
         before = copy.deepcopy(data)
         result = calibration(data)
         self.assertEqual(result["status"], "passed")
         self.assertEqual(data["echo"], before["echo"])
         self.assertEqual(data["egress"], before["egress"])
-        self.assertIsNone(result["block_inference"])
         self.assertEqual(len(result["sender_quality"]), 14)
         for row in result["sender_quality"].values():
             self.assertEqual(
@@ -206,9 +213,18 @@ class ObservedCalibrationTests(unittest.TestCase):
             probe["sent_records"][i]["t_send_ms"] = 40 + i
         self.assertEqual(sender_check(probe, False)["status"], "failed")
 
+    # Reject a silent probe before computing RTT percentiles.
+    def test_no_replies(self):
+        data = self.fixture()
+        data["echo"]["before"].update(reply_records=[], rtt_ms=[])
+        with self.assertRaisesRegex(ValueError, "no probe replies"):
+            calibration(data)
+
     # Check integrity and explicit review.
     def test_integrity_and_explicit_review(self):
         data = self.fixture()
+        with self.assertRaises(ValueError):
+            calibration(dict(data, method="unknown"))
         del data["trace_review"]["observed_period_reviewed"]
         with self.assertRaisesRegex(ValueError, "explicit observed"):
             calibration(data)
