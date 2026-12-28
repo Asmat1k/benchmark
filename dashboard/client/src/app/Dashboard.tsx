@@ -1,3 +1,4 @@
+import { seriesLabel } from '../shared/presentation'
 import { route, type Page } from '../shared/pages'
 import { lazy, Suspense, useEffect, useState } from 'react'
 import { Alert, App, Result, Spin } from 'antd'
@@ -13,7 +14,6 @@ import { useMonitoring } from './useMonitoring'
 
 const History = lazy(() => import('../pages/History'))
 const Compare = lazy(() => import('../pages/Compare'))
-const Help = lazy(() => import('../pages/Help'))
 const Config = lazy(() => import('../pages/settings/Config'))
 const Results = lazy(() => import('../pages/results/Results'))
 const defaultConfig = 'configs/benchmark.yaml'
@@ -72,6 +72,13 @@ export default function Dashboard({ dark, toggle }: { dark: boolean; toggle: () 
   const prepared = status?.prepared
   const job = status?.job
   const running = status?.running
+  const starting = job?.action === 'start' && job.exit === null
+  // Leave the live view once the controller stops or a stale link opens.
+  useEffect(() => {
+    if (page !== 'monitoring' || !status || running || starting) return
+    window.history.replaceState(null, '', '#overview')
+    navigate(route())
+  }, [page, status, running, starting])
   // Pin implicit archive choices so reloading a link cannot silently change the series.
   useEffect(() => {
     if (busy || !history.length || (page !== 'results' && page !== 'compare')) return
@@ -162,7 +169,7 @@ export default function Dashboard({ dark, toggle }: { dark: boolean; toggle: () 
         title="Контроллер запущен"
         subTitle={
           <>
-            Серия {prepared?.id}. Подтверждён только запуск контроллера. Допуск ещё может завершиться ошибкой.
+            Серия {prepared && seriesLabel(prepared.id)}. Подтверждён только запуск контроллера. Допуск ещё может завершиться ошибкой.
             <p>Журнал — results/main/{prepared?.id}/overnight.log</p>
             Закройте вкладку. Для возврата запустите ./dashboard/start.sh.
           </>
@@ -242,7 +249,6 @@ export default function Dashboard({ dark, toggle }: { dark: boolean; toggle: () 
             isolate={isolate}
           />
         )}
-        {page === 'help' && <Help />}
         {page === 'history' && !busy && (
           <History history={history} open={(id) => show('results', id)} repeat={(id) => show('settings', id)}
             compare={(id) => show('compare', id)} openLog={openLog} />
@@ -251,7 +257,7 @@ export default function Dashboard({ dark, toggle }: { dark: boolean; toggle: () 
         {page === 'results' && !busy && (
           <Results history={history} id={selected} openLog={openLog} onSelect={(id) => show('results', id)}
             analyze={(id) => modal.confirm({
-              title: 'Повторить анализ серии ' + id + '?',
+              title: 'Повторить анализ серии ' + seriesLabel(id) + '?',
               content: 'Обновятся отчёты в derived. Исходные измерения сохранятся. Сбор данных не запускается.',
               okText: 'Повторить анализ',
               onOk: () => run('analyze', id),
@@ -260,7 +266,9 @@ export default function Dashboard({ dark, toggle }: { dark: boolean; toggle: () 
         {['history', 'results', 'compare'].includes(page) && busy && (
           <Alert title="Архив и аналитика доступны после освобождения стенда." />
         )}
-        {page === 'monitoring' && (current || job?.action !== 'start' || job.exit !== null) && <Monitoring key={current?.id} current={current} openLog={openLog} />}
+        {page === 'monitoring' && (current
+          ? <Monitoring key={current.id} current={current} openLog={openLog} />
+          : <Spin />)}
         {page === 'terminal' && (
           <Terminal key={[job?.started, selected, logRun].join('/')} busy={busy} initial={selected ? { series: selected, run: logRun } : undefined} job={job ?? null} history={history} active={running ?? null} />
         )}

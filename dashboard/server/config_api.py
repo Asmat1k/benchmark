@@ -50,10 +50,12 @@ def plan_for(source):
                 "Даже без потерь ответ может опоздать."
             )
     active_ms = (plan["warmup_slots"] + plan["measurement_slots"]) * plan["interval_ms"]
-    if active_ms * design["runs"] >= limits["series_budget_seconds"] * 1000:
-        warnings.append("На прогрев и измерения уйдёт весь бюджет или больше. Часть прогонов может не начаться.")
+    run_ms = active_ms + compiled["thresholds"]["horizon_ms"] + plan["min_pause_ms"] + plan["empty_queue_ms"]
+    if run_ms * design["runs"] >= limits["series_budget_seconds"] * 1000:
+        warnings.append("На прогоны с обязательными паузами уйдёт весь бюджет или больше. Часть прогонов может не начаться.")
     return {
         "warnings": warnings,
+        "estimated_run_seconds": run_ms / 1000,
         **design,
         **limits,
         "frequency_hz": compiled["thresholds"]["frequency_hz"],

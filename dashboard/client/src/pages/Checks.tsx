@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { Alert, Button, Card, Flex, Table, Tabs, Tag, Tooltip, Typography } from 'antd'
 import { Play } from 'lucide-react'
 import { request } from '../shared/api'
@@ -31,7 +31,12 @@ export default function Checks({
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
 
-  // Request one snapshot only when the operator asks for it.
+  // Wait for the stand to become idle before inspecting the environment.
+  useEffect(() => {
+    if (!busy) void inspect()
+  }, [busy])
+
+  // Refresh the environment snapshot shared with the overview.
   async function inspect() {
     setLoading(true)
     setError('')
@@ -88,22 +93,23 @@ export default function Checks({
   const tested = report?.checks.filter((item) => item.ok !== null) ?? []
   const passed = tested.filter((item) => item.ok).length
   return (
-    <Card title="Диагностика стенда">
+    <Card>
       <Tabs
         items={[
           {
             key: 'environment',
-            label: 'Готовность к эксперименту',
+            label: 'Диагностика стенда',
             children: (
               <Flex vertical gap={16}>
                 <Flex wrap align="center" gap={12}>
                   <Button type="primary" loading={loading} disabled={busy} onClick={inspect}>
-                    {report ? 'Проверить ещё раз' : 'Проверить окружение'}
+                    {loading ? 'Проверяем окружение…' : 'Проверить ещё раз'}
                   </Button>
                   <Typography.Text type="secondary">
                     Без запуска контейнеров и измерений. Проверка не заменяет допуск.
                   </Typography.Text>
                 </Flex>
+                {busy && <Alert type="info" title="Окружение проверим автоматически, когда стенд освободится." />}
                 {error && <Alert showIcon type="error" title={error} />}
                 {report && !error && (
                   <>
@@ -135,7 +141,14 @@ export default function Checks({
                     />
                   </>
                 )}
-                <Typography.Title level={5}>Базовые проверки</Typography.Title>
+              </Flex>
+            ),
+          },
+          {
+            key: 'basic',
+            label: 'Базовые проверки',
+            children: (
+              <Flex vertical gap={16}>
                 <div>
                   Подготовка серии уже включает сборку, проверку сети и TLS, пробные измерения.
                   Отдельный запуск нужен для диагностики и занимает около 5–16 мин.

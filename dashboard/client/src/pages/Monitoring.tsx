@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Alert, Button, Card, Descriptions, Empty, Flex, Progress, Tag, Typography } from 'antd'
 import type { Detail } from '../shared/api'
-import { colors, profileLabel } from '../shared/presentation'
+import { colors, profileLabel, seriesLabel } from '../shared/presentation'
 import './monitoring.css'
 
 type Run = Detail['runs'][number]
@@ -76,7 +76,7 @@ export default function Monitoring({ current, openLog }: Props) {
   }
   return (
     <>
-      <Card title={id} extra={<Button onClick={() => openLog(id)}>Журнал серии</Button>}>
+      <Card title={seriesLabel(id)} extra={<Button onClick={() => openLog(id)}>Журнал серии</Button>}>
         <Flex vertical gap={12}>
           <Flex wrap gap={18}>
             <strong>

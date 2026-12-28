@@ -1,10 +1,11 @@
+import { SeriesStatus } from '../shared/SeriesStatus'
 import { duration } from '../shared/duration'
 import type { Page } from '../shared/pages'
 import { Button, Card, Col, Flex, Row, Statistic, Table, Tag, Tooltip } from 'antd'
 import { ArrowRight, Settings2 } from 'lucide-react'
 import { Detail, Plan, Series, Status } from '../shared/api'
 
-import { colors } from '../shared/presentation'
+import { colors, seriesLabel } from '../shared/presentation'
 import { readNotes } from '../shared/notes'
 import type { Readiness } from './Checks'
 import './overview.css'
@@ -29,7 +30,7 @@ function nextStep(status: Status, series?: Series, current?: Detail): Step {
   if (!status.busy && series?.analysis_failed)
     return {
       title: 'Ошибка анализа',
-      detail: series.id + ' · Сохранённый отчёт может быть устаревшим.',
+      detail: seriesLabel(series.id) + ' · Сохранённый отчёт может быть устаревшим.',
       action: 'Проверить результаты',
       page: 'results',
     }
@@ -43,14 +44,14 @@ function nextStep(status: Status, series?: Series, current?: Detail): Step {
   if (series && series.finished === series.total)
     return {
       title: series.report ? 'Сбор завершён' : 'Сбор завершён, отчёт пока недоступен',
-      detail: series.id,
+      detail: seriesLabel(series.id),
       action: series.report ? 'Посмотреть результаты' : 'Проверить анализ',
       page: 'results',
     }
   if (series?.deadline_utc && Date.parse(series.deadline_utc) <= Date.now())
     return {
       title: 'Бюджет серии исчерпан',
-      detail: series.id,
+      detail: seriesLabel(series.id),
       action: 'Открыть результаты',
       page: 'results',
     }
@@ -64,7 +65,7 @@ function nextStep(status: Status, series?: Series, current?: Detail): Step {
   if (prepared)
     return {
       title: series?.started_utc ? 'Остались прогоны' : 'Серия подготовлена',
-      detail: prepared.id + ' · Запуск использует сохранённый снимок настроек.',
+      detail: seriesLabel(prepared.id) + ' · Запуск использует сохранённый снимок настроек.',
       action: series?.started_utc ? 'Условия продолжения' : 'Перейти к запуску',
       page: 'experiment',
     }
@@ -215,7 +216,7 @@ export default function Overview({
                       show('results', item.id)
                     }}
                   >
-                    {readNotes(item.id).name || item.id}
+                    {readNotes(item.id).name || seriesLabel(item.id)}
                   </Button>
                 </Tooltip>
               ),
@@ -231,14 +232,8 @@ export default function Overview({
               render: (_, item) =>
                 item.id === running ? (
                   <Tag color="blue">В работе</Tag>
-                ) : item.analysis_failed ? (
-                  <Tag color="red">Ошибка анализа</Tag>
-                ) : item.failed ? (
-                  <Tag color="orange">С ошибками · {item.failed}</Tag>
-                ) : item.finished === item.total ? (
-                  <Tag color="green">Завершена</Tag>
                 ) : (
-                  <Tag>{item.started_utc ? 'Остановлена' : 'Ожидает'}</Tag>
+                  <SeriesStatus series={item} />
                 ),
             },
           ]}

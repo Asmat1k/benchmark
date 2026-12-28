@@ -20,6 +20,7 @@ export type Plan = {
   modes: string[]
   series_budget_seconds: number
   frequency_hz: number
+  estimated_run_seconds: number
   measurement_seconds: number
   warmup_seconds: number
 }

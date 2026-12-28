@@ -1,5 +1,7 @@
+import { SeriesStatus, seriesState } from '../shared/SeriesStatus'
+import { seriesLabel } from '../shared/presentation'
 import { useState } from 'react'
-import { App, Button, Card, Flex, Input, Modal, Select, Table, Tag, Typography } from 'antd'
+import { App, Button, Card, Flex, Input, Modal, Select, Table, Typography } from 'antd'
 import type { Series } from '../shared/api'
 import { readNotes } from '../shared/notes'
 import { fileUrl } from './results/Files'
@@ -14,14 +16,6 @@ type Props = {
   openLog: (id: string) => void
 }
 
-// Classify inactive series independently of report availability.
-function state(series: Series) {
-  if (series.analysis_failed) return 'Ошибка анализа'
-  if (series.failed) return 'С ошибками'
-  if (series.finished === series.total) return 'Завершена'
-  return series.started_utc ? 'Не завершена' : 'Подготовлена'
-}
-
 // Search the archive and edit local labels without modifying saved series.
 export default function History({ history, open, repeat, compare, openLog }: Props) {
   const { message } = App.useApp()
@@ -32,8 +26,8 @@ export default function History({ history, open, repeat, compare, openLog }: Pro
     .map((series) => ({ ...series, ...readNotes(series.id) }))
     .filter(
       (series) =>
-        (!filter || state(series) === filter) &&
-        [series.id, series.name, series.notes].join(' ').toLowerCase().includes(query.trim().toLowerCase()),
+        (!filter || seriesState(series) === filter) &&
+        [series.id, seriesLabel(series.id), series.name, series.notes].join(' ').toLowerCase().includes(query.trim().toLowerCase()),
     )
   // Persist only explicit edits to this series.
   function save() {
@@ -64,7 +58,7 @@ export default function History({ history, open, repeat, compare, openLog }: Pro
             value={filter}
             onChange={setFilter}
             style={{ width: 200 }}
-            options={['', ...new Set(history.map(state))].map((value) => ({
+            options={['', ...new Set(history.map(seriesState))].map((value) => ({
               value,
               label: value || 'Все состояния',
             }))}
@@ -80,8 +74,8 @@ export default function History({ history, open, repeat, compare, openLog }: Pro
               width: 290,
               render: (_, row) => (
                 <Flex vertical align="start" gap={4}>
-                  <Typography.Text strong>{row.name || row.id}</Typography.Text>
-                  {row.name && <Typography.Text type="secondary">{row.id}</Typography.Text>}
+                  <Typography.Text strong title={row.id}>{row.name || seriesLabel(row.id)}</Typography.Text>
+                  {row.name && <Typography.Text type="secondary">{seriesLabel(row.id)}</Typography.Text>}
                   {row.notes && (
                     <Typography.Paragraph
                       style={{ whiteSpace: 'pre-wrap' }}
@@ -125,7 +119,7 @@ export default function History({ history, open, repeat, compare, openLog }: Pro
                   <span>
                     {row.complete} / {row.total}
                   </span>
-                  <Tag>{state(row)}</Tag>
+                  <SeriesStatus series={row} />
                 </Flex>
               ),
             },
@@ -155,7 +149,7 @@ export default function History({ history, open, repeat, compare, openLog }: Pro
         />
       </Flex>
       {draft && (
-        <Modal open title={draft.id} okText="Сохранить" onOk={save} onCancel={() => edit(undefined)}>
+        <Modal open title={seriesLabel(draft.id)} okText="Сохранить" onOk={save} onCancel={() => edit(undefined)}>
           <Flex vertical gap={12}>
             <Input
               placeholder="Название серии"

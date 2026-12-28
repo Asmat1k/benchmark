@@ -1,3 +1,4 @@
+import { seriesLabel } from '../../shared/presentation'
 import { useEffect, useState } from 'react'
 import { Download } from 'lucide-react'
 import { Alert, Button, Empty, Flex, Select, Spin, Tabs, Tooltip, Typography } from 'antd'
@@ -78,7 +79,7 @@ export default function Results({
       style={{ width: 'min(320px, 100%)' }}
       options={history.map((series) => {
         const name = readNotes(series.id).name
-        return { value: series.id, label: name ? name + ' · ' + series.id : series.id }
+        return { value: series.id, title: series.id, label: [name, seriesLabel(series.id)].filter(Boolean).join(' · ') }
       })}
     />
   )
@@ -86,7 +87,7 @@ export default function Results({
     return (
       <Flex vertical gap="middle">
         {selector}
-        <Alert type="warning" showIcon title={`Серия ${id} не найдена в истории.`} />
+        <Alert type="warning" showIcon title={`Серия ${seriesLabel(id ?? '')} не найдена в истории.`} />
       </Flex>
     )
   return (

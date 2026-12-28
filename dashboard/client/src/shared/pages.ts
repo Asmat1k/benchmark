@@ -1,5 +1,5 @@
 export const pages = [
-  'overview', 'settings', 'checks', 'experiment', 'results', 'terminal', 'monitoring', 'history', 'compare', 'help',
+  'overview', 'settings', 'checks', 'experiment', 'results', 'terminal', 'monitoring', 'history', 'compare',
 ] as const
 export type Page = (typeof pages)[number]
 

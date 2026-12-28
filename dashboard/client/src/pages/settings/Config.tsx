@@ -1,7 +1,9 @@
+import { seriesLabel } from '../../shared/presentation'
 import type { Plan } from '../../shared/api'
 import { useEffect, useState } from 'react'
 import { RotateCcw, Save } from 'lucide-react'
 import { Alert, Button, Card, ConfigProvider, Flex, Input, Modal, Select, Tooltip, Typography } from 'antd'
+import { type Preset, presets, presetSource } from './presets'
 import ConfigForm from './ConfigForm'
 import PlanWarnings from './PlanWarnings'
 import { type FileState, request, templatePath, values } from './configApi'
@@ -67,7 +69,7 @@ export default function Config({ snapshot, onDirty, config, onConfig, busy }: Pr
         const preview = await request(templatePath, { preview: true, source: text })
         if (!active) return
         load({ ...data, source: text, plan: preview.plan }, templatePath)
-        setName('copy-' + snapshot)
+        setName('copy-' + seriesLabel(snapshot).replace(/[.:]/g, '-'))
       })
       .catch((error) => {
         if (active) setProblem(error.message)
@@ -86,17 +88,18 @@ export default function Config({ snapshot, onDirty, config, onConfig, busy }: Pr
     setProblem('')
   }
 
-  // Restore the template in memory while retaining the selected file for saving or undo.
-  async function restoreDefaults() {
+  // Validate a preset before replacing the current draft.
+  async function applyPreset(preset: Preset) {
+    if (!file || (dirty && !confirm('Заменить текущий черновик настройками «' + preset.title + '»?'))) return
     setPending(true)
     try {
-      const defaults = !snapshot && config === templatePath ? file! : await request(templatePath)
-      edit(defaults.source)
-      setPlan(defaults.plan)
+      const text = presetSource(file.template, preset.id)
+      const preview = await request(templatePath, { preview: true, source: text })
+      edit(text)
+      setPlan(preview.plan)
       setReset((count) => count + 1)
-      setRaw(!defaults.plan)
-      setProblem(defaults.problem || '')
-      if (defaults.plan) setStatus('Восстановлены значения по умолчанию.')
+      setRaw(false)
+      setStatus('Выбран шаблон «' + preset.title + '». ' + preset.detail + ' Файл на диске не изменён.')
     } catch (error) {
       setProblem(String(error))
     } finally {
@@ -155,13 +158,13 @@ export default function Config({ snapshot, onDirty, config, onConfig, busy }: Pr
     )
   return (
     <Flex vertical gap="middle">
-      {snapshot && <Alert type="info" title={'Копия снимка ' + snapshot} description="Сохраните под новым именем. Исходная серия останется без изменений." />}
+      {snapshot && <Alert type="info" title={'Копия снимка ' + seriesLabel(snapshot)} description="Сохраните под новым именем. Исходная серия останется без изменений." />}
       <Flex wrap align="center" gap="small">
         <Select
           aria-label="Файл конфигурации"
           disabled={locked}
           style={{ width: 280, maxWidth: '100%' }}
-          value={snapshot ? 'Снимок ' + snapshot : config}
+          value={snapshot ? 'Снимок ' + seriesLabel(snapshot) : config}
           options={file.files.map((value) => ({ value }))}
           onChange={(path) => {
             if (!dirty || confirm('Отменить изменения и открыть другой файл?')) {
@@ -189,11 +192,16 @@ export default function Config({ snapshot, onDirty, config, onConfig, busy }: Pr
             Отменить правки
           </Button>
         </Tooltip>
-        <Tooltip title="Вернуть все значения из benchmark.yaml. Файл изменится только после сохранения.">
-          <Button disabled={locked || source === file.template} onClick={restoreDefaults}>
-            По умолчанию
-          </Button>
-        </Tooltip>
+      </Flex>
+      <Flex wrap gap="small" align="center">
+        <Typography.Text strong>Шаблоны</Typography.Text>
+        {presets.map((preset) => (
+          <Tooltip key={preset.id} title={preset.detail}>
+            <Button disabled={locked} onClick={() => applyPreset(preset)}>
+              {preset.title}
+            </Button>
+          </Tooltip>
+        ))}
       </Flex>
       <Card size="small">
         <Flex wrap gap="middle" align="center">

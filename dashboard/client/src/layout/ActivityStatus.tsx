@@ -1,4 +1,4 @@
-import { colors, profileLabel } from '../shared/presentation'
+import { colors, profileLabel, seriesLabel } from '../shared/presentation'
 import type { Page } from '../shared/pages'
 import { useState } from 'react'
 import { Alert, Button, Card, Flex, Progress, Tag, Tooltip } from 'antd'
@@ -34,7 +34,7 @@ export default function ActivityStatus({
     <>
       {current ? (
         <Card
-          title={current.id}
+          title={seriesLabel(current.id)}
           extra={
             <Flex wrap gap={8}>
               <Button onClick={() => show('monitoring')}>Мониторинг</Button>

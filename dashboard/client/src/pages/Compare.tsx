@@ -1,8 +1,9 @@
+import { SeriesStatus } from '../shared/SeriesStatus'
 import { useState, useEffect } from 'react'
 import { Alert, Card, Empty, Flex, Select, Spin, Table, Tag, Typography } from 'antd'
 import { request, type Series } from '../shared/api'
 import { readNotes } from '../shared/notes'
-import { colors, profileLabel } from '../shared/presentation'
+import { colors, profileLabel, seriesLabel } from '../shared/presentation'
 import { formatEstimate } from './results/analysis'
 
 const labels = { Q_ms: 'p95 RTT, мс', S_pct: 'В срок, %', U_pct: 'Без ответа, %' }
@@ -154,9 +155,15 @@ export default function Compare({ history, id, other, onSelect }: {
   const a = id ?? history[0].id
   const b = other ?? history.find((series) => series.id !== a)!.id
   const missing = [a, b].find((key) => !history.some((series) => series.id === key))
-  const options = history.map(({ id }) => ({
-    value: id,
-    label: [readNotes(id).name, id].filter(Boolean).join(' · '),
+  const options = history.map((series) => ({
+    value: series.id,
+    title: series.id,
+    label: (
+      <>
+        <SeriesStatus series={series} />{' '}
+        {[readNotes(series.id).name, seriesLabel(series.id)].filter(Boolean).join(' · ')}
+      </>
+    ),
   }))
   return (
     <>
@@ -165,7 +172,7 @@ export default function Compare({ history, id, other, onSelect }: {
           <Select
             aria-label="Серия A"
             prefix="A"
-            style={{ flex: '1 1 270px' }}
+            style={{ flex: '1 1 335px' }}
             options={options}
             value={a}
             onChange={(value) => onSelect(value, value === b ? a : b)}
@@ -173,7 +180,7 @@ export default function Compare({ history, id, other, onSelect }: {
           <Select
             aria-label="Серия B"
             prefix="B"
-            style={{ flex: '1 1 270px' }}
+            style={{ flex: '1 1 335px' }}
             options={options.filter((item) => item.value !== a)}
             value={b}
             onChange={(value) => onSelect(a, value)}
@@ -181,7 +188,7 @@ export default function Compare({ history, id, other, onSelect }: {
         </Flex>
       </Card>
       {missing || a === b ? (
-        <Alert type="warning" title={missing ? 'Серия не найдена в истории — ' + missing : 'Выберите две разные серии.'} />
+        <Alert type="warning" title={missing ? 'Серия не найдена в истории — ' + seriesLabel(missing) : 'Выберите две разные серии.'} />
       ) : <Pair key={a + '/' + b} a={a} b={b} />}
     </>
   )

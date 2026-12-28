@@ -23,6 +23,9 @@ class ConfigTest(unittest.TestCase):
     def test_preview(self):
         plan = api.save(dict(self.body, preview=True))["plan"]
         self.assertEqual(plan["runs"], len(plan["profiles"]) * len(plan["modes"]) * plan["blocks_per_profile"])
+        self.assertEqual(plan["estimated_run_seconds"], 10 + 60 + 5 + 5 + 1)
+        shorter = self.source.replace("min_pause_ms: 5000", "min_pause_ms: 4000")
+        self.assertEqual(api.plan_for(shorter)["estimated_run_seconds"], 80)
         for source in (self.source + "version: 1", "invalid: [", self.source.replace("sessions: 4", "sessions: 200")):
             with self.assertRaises(ValueError):
                 api.save(dict(self.body, source=source))

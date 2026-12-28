@@ -1,3 +1,4 @@
+import { seriesLabel } from '../shared/presentation'
 import { useEffect, useRef, useState } from 'react'
 import { App, Button, Card, Checkbox, Flex, Input, Select, Tooltip, Typography } from 'antd'
 import { Job, Series, Detail, request } from '../shared/api'
@@ -124,7 +125,7 @@ export default function Terminal({
           }}
           options={[
             { value: '', label: 'Последняя команда' },
-            ...history.map((item) => ({ value: item.id, label: item.id })),
+            ...history.map((item) => ({ value: item.id, label: seriesLabel(item.id), title: item.id })),
           ]}
         />
         {id && (

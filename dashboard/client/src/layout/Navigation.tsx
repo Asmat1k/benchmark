@@ -1,12 +1,11 @@
+import { seriesLabel } from '../shared/presentation'
 import { useState } from 'react'
 import { Button, Flex, Layout, Grid, Menu, Tag, Tooltip } from 'antd'
 import {
   Activity,
   History,
   Columns2,
-  BookOpen,
   ChartNoAxesCombined,
-  CircleHelp,
   ClipboardCheck,
   FlaskConical,
   LayoutDashboard,
@@ -25,7 +24,6 @@ const sections = {
   overview: { label: 'Обзор', icon: LayoutDashboard },
   history: { label: 'История', icon: History },
   compare: { label: 'Сравнение серий', icon: Columns2 },
-  help: { label: 'Методика', icon: BookOpen },
   settings: { label: 'Конфигурации', icon: Settings2 },
   checks: { label: 'Диагностика', icon: ClipboardCheck },
   experiment: { label: 'Запуск серии', icon: FlaskConical },
@@ -39,14 +37,6 @@ function item(key: Page) {
   const { label, icon: Icon } = sections[key]
   return { key, label, icon: <Icon size={18} /> }
 }
-
-const menu = [
-  item('overview'),
-  { type: 'group' as const, label: 'Эксперименты', children: [item('experiment'), item('monitoring'), item('history')] },
-  { type: 'group' as const, label: 'Исследование', children: [item('results'), item('compare')] },
-  { type: 'group' as const, label: 'Стенд', children: [item('settings'), item('checks'), item('terminal')] },
-  item('help'),
-]
 
 // Render responsive navigation and the dashboard controls.
 export default function Navigation({
@@ -83,6 +73,12 @@ export default function Navigation({
   const [mobileOpen, setMobileOpen] = useState(false)
   const collapsed = desktop ? compact : !mobileOpen
   const menuAction = collapsed ? 'Развернуть меню' : 'Свернуть меню'
+  const menu = [
+    item('overview'),
+    { type: 'group' as const, label: 'Эксперименты', children: [item('experiment'), ...(status?.running ? [item('monitoring')] : []), item('history')] },
+    { type: 'group' as const, label: 'Исследование', children: [item('results'), item('compare')] },
+    { type: 'group' as const, label: 'Стенд', children: [item('settings'), item('checks'), item('terminal')] },
+  ]
   return (
     <Layout style={{ minHeight: '100vh' }}>
       <Layout.Sider
@@ -126,8 +122,8 @@ export default function Navigation({
         <Layout.Header>
           <Flex justify="space-between" align="center">
             <Flex gap={10} align="center" style={{ minWidth: 0 }}>
-              <span className="location">{status?.running || status?.prepared?.id || 'Локальный стенд'}</span>
-              {desktop && docker && <Tooltip title="По последней ручной проверке окружения"><Tag>Docker · {docker}</Tag></Tooltip>}
+              <span className="location">{seriesLabel(status?.running || status?.prepared?.id || 'Локальный стенд')}</span>
+              {desktop && docker && <Tooltip title="По последней проверке окружения"><Tag>Docker · {docker}</Tag></Tooltip>}
               {desktop && updated && <span className="last-update">Обновлено в {new Date(updated).toLocaleTimeString('ru')}</span>}
             </Flex>
             <Flex align="center" gap={12}>
@@ -150,9 +146,6 @@ export default function Navigation({
                 >
                   {desktop ? 'Выйти' : null}
                 </Button>
-              </Tooltip>
-              <Tooltip title="Методика и первый запуск">
-                <Button aria-label="Справка" type="text" icon={<CircleHelp size={20} />} onClick={() => show('help')} />
               </Tooltip>
               <Tooltip title="Переключить светлую и тёмную темы.">
                 <Button

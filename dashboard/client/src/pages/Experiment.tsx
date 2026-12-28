@@ -4,7 +4,7 @@ import { Play } from 'lucide-react'
 import { request, type Status, type Plan, type Series } from '../shared/api'
 import { duration } from '../shared/duration'
 import type { Page } from '../shared/pages'
-import { profileLabel } from '../shared/presentation'
+import { profileLabel, seriesLabel } from '../shared/presentation'
 import { fields } from './settings/fields'
 import PlanWarnings from './settings/PlanWarnings'
 
@@ -73,7 +73,7 @@ export default function Experiment({
     if (!prepared || blocked) return run('prepare')
     modal.confirm({
       title: 'Подготовить новую серию?',
-      content: `Серия ${prepared.id} останется в истории. После успешной подготовки запустить её из панели уже не получится.`,
+      content: `Серия ${seriesLabel(prepared.id)} останется в истории. После успешной подготовки запустить её из панели уже не получится.`,
       okText: 'Подготовить новую',
       onOk: () => run('prepare'),
     })
@@ -110,7 +110,7 @@ export default function Experiment({
       <Card title="Запуск и продолжение">
         {!prepared ? <Empty description="Сначала подготовьте серию" /> : (
           <Flex vertical gap="middle">
-            <Typography.Text strong copyable>{prepared.id}</Typography.Text>
+            <Typography.Text strong copyable={{ text: prepared.id }} title={prepared.id}>{seriesLabel(prepared.id)}</Typography.Text>
             <Descriptions column={{ xs: 1, md: 2 }} items={[
               { label: 'Подготовлена', children: prepared.created_utc ? new Date(prepared.created_utc).toLocaleString('ru') : '—' },
               { label: 'Осталось прогонов', children: previous ? previous.total - previous.finished : '—' },
@@ -163,7 +163,7 @@ export default function Experiment({
                 disabled={busy || !!blocked || !comparison}
                 onClick={() => modal.confirm({
                   title: action + '?',
-                  content: `Будет использован снимок серии ${prepared.id}. ${isolated ? 'Панель отключится после запуска контроллера.' : 'Наблюдение создаёт дополнительную нагрузку.'}`,
+                  content: `Будет использован снимок серии ${seriesLabel(prepared.id)}. ${isolated ? 'Панель отключится после запуска контроллера.' : 'Наблюдение создаёт дополнительную нагрузку.'}`,
                   okText: action,
                   onOk: () => run('start'),
                 })}
