@@ -174,7 +174,7 @@ export default function Dashboard({ dark, toggle }: { dark: boolean; toggle: () 
       <Result
         status="success"
         title="Панель отключена"
-        subTitle="Вкладку можно закрыть. Чтобы снова открыть панель, запустите ./dashboard/start.sh."
+        subTitle="Вкладку можно закрыть. Чтобы снова открыть панель, запустите ./scripts/start-dashboard.sh."
       />
     )
   if (closed)

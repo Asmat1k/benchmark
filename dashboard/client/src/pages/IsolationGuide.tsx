@@ -8,7 +8,7 @@ export default function IsolationGuide({ id }: { id: string }) {
       <span>Когда панель отключится, закройте вкладку. Чтобы увидеть последние 30 строк журнала, выполните команду из корня проекта.</span>
       <Typography.Text code copyable={{ text: log }}>{log}</Typography.Text>
       <span>Чтобы вернуться в панель, запустите её из корня проекта.</span>
-      <Typography.Text code copyable>./dashboard/start.sh</Typography.Text>
+      <Typography.Text code copyable>./scripts/start-dashboard.sh</Typography.Text>
       <span>Затем откройте <Typography.Text copyable>{window.location.origin}</Typography.Text> в браузере. Открытая панель создаёт нагрузку на стенд.</span>
     </Flex>
   )

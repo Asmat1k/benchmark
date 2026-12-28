@@ -1,6 +1,6 @@
 #!/bin/sh
 set -eu
-cd "$(dirname "$0")"
+cd "$(dirname "$0")/../dashboard"
 active=$(python3 -B server/backend.py --running)
 if [ -n "$active" ]; then
   if [ -x .venv/bin/python ] && [ -f client/dist/index.html ]; then
