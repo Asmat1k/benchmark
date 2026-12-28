@@ -164,6 +164,24 @@ class DashboardTests(unittest.TestCase):
             marker.write_text('{"exit_code": 2}')
             self.assertEqual(backend.data_api.analysis_code(self.series), 2)
 
+    # Launch short and full series with the selected dashboard mode.
+    def test_series_modes(self):
+        for budget in (900, 54000):
+            self.admission.write_text(json.dumps({"limits": {"series_budget_seconds": budget}}))
+            for isolated in (False, True):
+                with self.subTest(budget=budget, isolated=isolated), patch(
+                    "backend.subprocess.Popen"
+                ) as spawn, patch("backend.running", side_effect=[None, self.series.name]), patch(
+                    "backend.threading.Thread.start"
+                ) as watch:
+                    jobs = backend.Jobs()
+                    self.addCleanup(jobs.log.close)
+                    spawn.return_value.poll.return_value = None
+                    job = jobs.submit("/api/run", dict(action="start", series=self.series.name, isolated=isolated))
+                    self.assertEqual(job["isolated"], isolated)
+                    self.assertEqual(watch.called, not isolated)
+                    self.assertIn("SERIES_DIR=results/main/final-test", spawn.call_args.args[0])
+
     # Preserve process tracking if the isolation probe fails after launch.
     def test_probe_failure(self):
         with patch("backend.running", side_effect=[None, OSError()]), patch(

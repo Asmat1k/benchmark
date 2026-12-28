@@ -78,7 +78,7 @@ export default function Experiment({
     const finish = now + seconds * 1000
     const limit = previous?.deadline_utc ? Date.parse(previous.deadline_utc) : now + prepared.budget * 1000
     modal.confirm({
-      title: action + '?',
+      title: action + (isolated ? ' в изолированном режиме?' : ' с наблюдением?'),
       width: 580,
       content: (
         <Flex vertical gap="middle">
@@ -88,7 +88,7 @@ export default function Experiment({
             Запуск контейнеров, проверки и анализ займут дополнительное время.
           </div>
           {finish >= limit && <Alert type="warning" title="Бюджета может не хватить на все прогоны." />}
-          {isolated ? <IsolationGuide id={prepared.id} /> : 'Наблюдение создаёт дополнительную нагрузку.'}
+          {isolated ? <IsolationGuide id={prepared.id} /> : 'Откроется мониторинг. Обновление данных создаёт дополнительную нагрузку на стенд.'}
         </Flex>
       ),
       okText: action,
@@ -136,6 +136,19 @@ export default function Experiment({
         </Flex>
       </Card>
       <Card title="Запуск и продолжение">
+        <Typography.Paragraph>Оба режима доступны для любой серии, включая быстрый тест.</Typography.Paragraph>
+        <Radio.Group aria-label="Режим запуска" disabled={busy} value={isolated} onChange={(event) => isolate(event.target.value)} style={{
+          display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 260px), 1fr))', gap: 12, marginBottom: 16,
+        }}>
+          {[
+            ['Изолированный режим', 'После запуска панель отключится. Серия продолжится в фоне. Ход измерений можно проверить в журнале.'],
+            ['Наблюдение', 'Панель останется открытой и будет обновлять ход серии каждые 10 секунд. Это создаёт дополнительную нагрузку на стенд.'],
+          ].map(([title, description], index) => (
+            <Card key={title} size="small" style={{ borderColor: isolated === (index === 0) ? 'var(--accent)' : undefined }}>
+              <Radio value={index === 0}><strong>{title}</strong><br />{description}</Radio>
+            </Card>
+          ))}
+        </Radio.Group>
         {!prepared ? <Empty description="Сначала подготовьте серию" /> : (
           <Flex vertical gap="middle">
             <Typography.Text strong copyable={{ text: prepared.id }} title={prepared.id}>{seriesLabel(prepared.id)}</Typography.Text>
@@ -170,18 +183,6 @@ export default function Experiment({
                   ]} />
                 )}
                 {(comparison.warning || comparison.changes.length > 0) && <PlanWarnings plan={comparison.plan} />}
-                <Radio.Group value={isolated} onChange={(event) => isolate(event.target.value)} style={{
-                  display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 260px), 1fr))', gap: 12,
-                }}>
-                  {[
-                    ['Изолированный режим', 'Для основных измерений. Панель отключится после запуска контроллера. Закройте вкладку.'],
-                    ['Наблюдение', 'Для отладки. Панель останется открытой и будет обновлять данные каждые 10 секунд, создавая нагрузку.'],
-                  ].map(([title, description], index) => (
-                    <Card key={title} size="small" style={{ borderColor: isolated === (index === 0) ? 'var(--accent)' : undefined }}>
-                      <Radio value={index === 0}><strong>{title}</strong><br />{description}</Radio>
-                    </Card>
-                  ))}
-                </Radio.Group>
               </>
             )}
             <Flex>

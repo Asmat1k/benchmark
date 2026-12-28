@@ -1,9 +1,9 @@
 import { seriesLabel } from '../../shared/presentation'
 import type { Plan } from '../../shared/api'
-import { useEffect, useState } from 'react'
+import { useEffect, useMemo, useState } from 'react'
 import { RotateCcw, Save } from 'lucide-react'
 import { Alert, Button, Card, ConfigProvider, Flex, Input, Modal, Select, Tooltip, Typography } from 'antd'
-import { type Preset, presets, presetSource } from './presets'
+import { type Preset, presetKey, presets, presetSource } from './presets'
 import ConfigForm from './ConfigForm'
 import PlanWarnings from './PlanWarnings'
 import { type FileState, request, templatePath, values } from './configApi'
@@ -30,6 +30,13 @@ export default function Config({ snapshot, onDirty, config, onConfig, busy }: Pr
   const [raw, setRaw] = useState(false)
   const [changes, setChanges] = useState<string[]>()
   const dirty = file && (!!snapshot || source !== file.source)
+  const template = file?.template
+  const presetKeys = useMemo(
+    () => template ? presets.map(({ id }) => presetKey(template, id)) : [],
+    [template],
+  )
+  const draftKey = useMemo(() => presetKey(source), [source])
+  const activePreset = draftKey && presets[presetKeys.indexOf(draftKey)]?.id
   useEffect(() => onDirty(!!dirty), [dirty, onDirty])
   useEffect(() => {
     if (!dirty) return
@@ -197,7 +204,12 @@ export default function Config({ snapshot, onDirty, config, onConfig, busy }: Pr
         <Typography.Text strong>Шаблоны</Typography.Text>
         {presets.map((preset) => (
           <Tooltip key={preset.id} title={preset.detail}>
-            <Button disabled={locked} onClick={() => applyPreset(preset)}>
+            <Button
+              type={activePreset === preset.id ? 'primary' : 'default'}
+              aria-pressed={activePreset === preset.id}
+              disabled={locked}
+              onClick={() => applyPreset(preset)}
+            >
               {preset.title}
             </Button>
           </Tooltip>

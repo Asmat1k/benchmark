@@ -1,4 +1,4 @@
-import { parseDocument } from 'yaml'
+import { parse, parseDocument } from 'yaml'
 
 export const presets = [
   { id: 'quick', title: 'Быстрый тест', detail: 'Один блок WS и WT-S, добавленный RTT 20 мс, без потерь.' },
@@ -7,6 +7,20 @@ export const presets = [
 ] as const
 
 export type Preset = (typeof presets)[number]
+
+// Ignore comments and mapping order while preserving profile and transport order.
+export function presetKey(source: string, id?: Preset['id']) {
+  try {
+    const text = id ? presetSource(source, id) : source
+    return JSON.stringify(parse(text, { maxAliasCount: 0 }), (_, value) =>
+      value && typeof value === 'object' && !Array.isArray(value)
+        ? Object.fromEntries(Object.keys(value).sort().map((key) => [key, value[key]]))
+        : value,
+    )
+  } catch {
+    return undefined
+  }
+}
 
 // Build an editable draft from the template without changing any saved file.
 export function presetSource(template: string, id: Preset['id']) {

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { Alert, Button, Card, Flex, Table, Tabs, Tag, Tooltip, Typography } from 'antd'
 import { Play } from 'lucide-react'
 import { request } from '../shared/api'
@@ -8,6 +8,11 @@ export type Readiness = {
   checked_at: number
   checks: { name: string; value: string; ok: boolean | null; advice: string }[]
 }
+
+const unchecked: Readiness['checks'] = [
+  'Диск хоста', 'Docker Compose', 'Docker Engine', 'Платформа Docker',
+  'Процессоры', 'Память Docker', 'Подсети Docker', 'Диск внутри Docker',
+].map((name) => ({ name, value: '', ok: null, advice: '' }))
 
 const basicCount = 5
 const basic = checks.slice(0, basicCount)
@@ -19,31 +24,23 @@ export default function Checks({
   busy,
   run,
   onReadiness,
-  readiness,
+  readiness: report,
 }: {
   config: string
   busy: boolean
   run: (action: string) => void
-  onReadiness?: (result: Readiness) => void
+  onReadiness: (result: Readiness) => void
   readiness?: Readiness
 }) {
-  const [report, setReport] = useState(readiness)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
-
-  // Wait for the stand to become idle before inspecting the environment.
-  useEffect(() => {
-    if (!busy) void inspect()
-  }, [busy])
 
   // Refresh the environment snapshot shared with the overview.
   async function inspect() {
     setLoading(true)
     setError('')
     try {
-      const result = await request('readiness')
-      setReport(result)
-      onReadiness?.(result)
+      onReadiness(await request('readiness'))
     } catch (reason) {
       setError(String(reason))
     } finally {
@@ -103,44 +100,43 @@ export default function Checks({
               <Flex vertical gap={16}>
                 <Flex wrap align="center" gap={12}>
                   <Button type="primary" loading={loading} disabled={busy} onClick={inspect}>
-                    {loading ? 'Проверяем окружение…' : 'Проверить ещё раз'}
+                    {loading ? 'Проверяем окружение…' : report ? 'Проверить ещё раз' : 'Проверить окружение'}
                   </Button>
                   <Typography.Text type="secondary">
                     Без запуска контейнеров и измерений. Проверка не заменяет допуск.
                   </Typography.Text>
                 </Flex>
-                {busy && <Alert type="info" title="Окружение проверим автоматически, когда стенд освободится." />}
+                {busy && <Alert type="info" title="Когда стенд освободится, вы сможете запустить проверку." />}
                 {error && <Alert showIcon type="error" title={error} />}
-                {report && !error && (
-                  <>
-                    <strong>
-                      Пройдено {passed} из {tested.length} выполненных проверок ·{' '}
-                      {new Date(report.checked_at * 1000).toLocaleString('ru')}
-                    </strong>
-                    <Table
-                      rowKey="name"
-                      dataSource={report.checks}
-                      pagination={false}
-                      showHeader={false}
-                      columns={[
-                        {
-                          render: (_, item) => (
-                            <>
-                              <Flex align="center" wrap gap={8}>
-                                <Tag color={item.ok === null ? 'default' : item.ok ? 'success' : 'error'}>
-                                  {item.ok === null ? 'Не проверено' : item.ok ? 'Норма' : 'Проблема'}
-                                </Tag>
-                                <strong>{item.name}</strong>
-                                <span>{item.value}</span>
-                              </Flex>
-                              {!item.ok && <div className="caption">{item.advice}</div>}
-                            </>
-                          ),
-                        },
-                      ]}
-                    />
-                  </>
+                {report && (
+                  <strong>
+                    Пройдено {passed} из {tested.length} выполненных проверок ·{' '}
+                    {new Date(report.checked_at * 1000).toLocaleString('ru')}
+                  </strong>
                 )}
+                <Table
+                  rowKey="name"
+                  dataSource={report?.checks ?? unchecked}
+                  pagination={false}
+                  showHeader={false}
+                  columns={[
+                    {
+                      render: (_, item) => (
+                        <>
+                          <Flex align="center" wrap gap={8}>
+                            <Tag color={item.ok === null ? 'default' : item.ok ? 'success' : 'error'}>
+                              {item.ok === null ? 'Не проверено' : item.ok ? 'Норма' : 'Проблема'}
+                            </Tag>
+                            <strong>{item.name}</strong>
+                            <span>{item.value}</span>
+                          </Flex>
+                          {!item.ok && item.advice && <div className="caption">{item.advice}</div>}
+                        </>
+                      ),
+                    },
+                  ]}
+                />
+
               </Flex>
             ),
           },
