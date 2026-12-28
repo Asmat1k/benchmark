@@ -6,7 +6,7 @@ import { ArrowRight, Settings2 } from 'lucide-react'
 import { Detail, Plan, Series, Status } from '../shared/api'
 
 import { colors, seriesLabel } from '../shared/presentation'
-import { isHidden, readNotes } from '../shared/notes'
+import { readNotes } from '../shared/notes'
 import type { Readiness } from './Checks'
 import './overview.css'
 
@@ -128,7 +128,7 @@ export default function Overview({
               <span className="caption">
                 Проверено {new Date(readiness.checked_at * 1000).toLocaleString('ru')}
               </span>
-              <Flex wrap gap={6}>
+              <Flex wrap gap="small">
                 {readiness.checks.map((check) => (
                   <Tooltip key={check.name} title={check.value}>
                     <Tag color={check.ok === null ? 'default' : check.ok ? 'success' : 'error'}>
@@ -149,7 +149,7 @@ export default function Overview({
           <div>
             <div className="eyebrow">ПЛАН НОВОЙ СЕРИИ</div>
             <h2>{config.split('/').pop()}</h2>
-            <Flex gap={8}>
+            <Flex wrap gap="small">
               {plan?.modes.map((mode) => (
                 <Tag key={mode} style={{ background: colors[mode] }}>{mode}</Tag>
               ))}
@@ -162,7 +162,7 @@ export default function Overview({
           </Tooltip>
         </Flex>
         {plan ? (
-          <Row gutter={[12, 16]} className="metrics">
+          <Row gutter={[16, 16]} className="metrics">
             {['Запуски', 'Профили сети', 'Сессии', 'Бюджет времени'].map((title, index) => (
               <Col key={title} xs={12} sm={6}>
                 <Statistic
@@ -200,7 +200,7 @@ export default function Overview({
       >
         <Table
           rowKey="id"
-          dataSource={history.filter((item) => !isHidden(item.id)).slice(0, 5)}
+          dataSource={history.slice(0, 5)}
           pagination={false}
           scroll={{ x: 630 }}
           columns={[

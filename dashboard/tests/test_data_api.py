@@ -133,6 +133,26 @@ class DashboardDataTest(unittest.TestCase):
         (self.directory / "analysis-exit.json").write_text('{"exit_code":1}')
         self.assertEqual(data_api.get("/api/comparison", {})["metrics"], [])
 
+    # Read pre-YAML archives without writing a configuration into the original series.
+    def test_legacy_config(self):
+        folder = self.directory / "snapshot/source/configs"
+        folder.mkdir(parents=True)
+        (folder / "policies").mkdir()
+        (folder / "policies/exploratory.json").write_text('{"design":{"sessions":4}}')
+        (folder / "plan.json").write_text('{"master_seed":123,"interval_ms":40}')
+        (folder / "thresholds.json").write_text('{"deadline_ms":120}')
+        profile = dict(id="r20p1", egress_delay_ms=10, egress_loss_pct=1)
+        (folder / "profiles.json").write_text(json.dumps(dict(profiles=[profile])))
+        derived = self.directory / "derived"
+        derived.mkdir()
+        (derived / "analysis.json").write_text('{"runs":[{"profile":"r20p1","mode":"WS","status":"complete","Q_ms":28}]}')
+        result = data_api.comparison(self.directory)
+        self.assertEqual(result["metrics"][0]["Q_ms"]["value"], 28)
+        source, _ = data_api.get("/api/file", {"id":"synthetic", "name":"benchmark.yaml"})
+        self.assertIn("seed: 123", source.decode())
+        self.assertIn("deadline_ms: 120", source.decode())
+        self.assertFalse((self.directory / "config").exists())
+
     # Resume at the first unread byte of a split multibyte character.
     def test_log_cursor(self):
         (self.directory / "overnight.log").write_text("aя")

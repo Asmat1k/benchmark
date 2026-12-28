@@ -1,5 +1,6 @@
 export type Job = { series?: string; action: string; started: number; exit: number | null; isolated: boolean }
 export type Status = {
+  last_deleted?: string
   busy: boolean
   running: string | null
   prepared: {

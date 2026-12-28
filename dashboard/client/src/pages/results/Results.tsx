@@ -43,11 +43,16 @@ function Detail({ id, openLog, analyze }: { id: string } & Actions) {
         <Alert
           type="warning"
           showIcon
-          title="Ошибка анализа. Файлы могут содержать прежние результаты."
-          action={<Button onClick={() => analyze(id)}>Повторить анализ</Button>}
+          title={
+            <Flex wrap align="center" justify="space-between" gap="small">
+              <span>Ошибка анализа. Файлы могут содержать прежние результаты.</span>
+              <Button onClick={() => analyze(id)}>Повторить анализ</Button>
+            </Flex>
+          }
         />
       )}
       <Tabs
+        styles={{ header: { marginBottom: 0 } }}
         activeKey={section}
         onChange={setSection}
         items={sections.map((label) => ({ key: label, label }))}
@@ -68,13 +73,13 @@ function Detail({ id, openLog, analyze }: { id: string } & Actions) {
 export default function Results({
   id, history, onSelect, openLog, analyze,
 }: { id?: string; history: Series[]; onSelect: (id: string) => void } & Actions) {
-  if (!history.length) return <Empty description="Сохранённых серий пока нет." />
+  if (!history.length && !id) return <Empty description="Сохранённых серий пока нет." />
   const current = id === undefined ? history[0] : history.find((series) => series.id === id)
   const selector = (
     <Select
       aria-label="Серия"
       placeholder="Выберите серию"
-      value={current?.id}
+      value={current?.id ?? null}
       onChange={onSelect}
       style={{ width: 'min(320px, 100%)' }}
       options={history.map((series) => {
@@ -92,7 +97,7 @@ export default function Results({
     )
   return (
     <div className="results-view">
-      <Flex align="center" wrap gap="middle">
+      <Flex align="center" wrap gap="small">
         {selector}
         <Typography.Text copyable={{ text: current.id }}>ID</Typography.Text>
         <Typography.Text copyable>{`results/main/${current.id}`}</Typography.Text>

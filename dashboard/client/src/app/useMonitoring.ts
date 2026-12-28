@@ -12,35 +12,59 @@ export function useMonitoring(paused: boolean, viewingResults: boolean) {
   const [detail, setDetail] = useState<Detail>()
   const [error, setError] = useState('')
 
+  const [revision, invalidate] = useState(0)
+
+  // Drop deleted entries immediately and cancel polling started before the deletion.
+  function forgetSeries(id: string) {
+    setHistory((items) => items.filter((item) => item.id !== id))
+    setDetail((item) => item?.id === id ? undefined : item)
+    setStatus((state) => state && {
+      ...state,
+      prepared: state.prepared?.id === id ? null : state.prepared,
+      job: state.job?.series === id || (state.job?.action === 'prepare' && state.prepared?.id === id) ? null : state.job,
+      last_deleted: id,
+    })
+    invalidate((value) => value + 1)
+  }
+
   useEffect(() => {
     if (paused) return
     let cancelled = false
     let timer: number
     let historyLoaded = false
+    let lastDeleted: string | undefined
     // Stop reading archives during a measurement and poll only its progress.
     async function refresh() {
       let delay = statusInterval
+      let state: Status | undefined
       try {
-        const state: Status = await request('status')
+        state = await request('status') as Status
         if (cancelled) return
+        if (state.busy || state.last_deleted !== lastDeleted) historyLoaded = false
+        lastDeleted = state.last_deleted
+        // Publish the idle status together with the final series counts.
+        if (!state.busy && !historyLoaded) {
+          const items = await request('history')
+          if (cancelled) return
+          setHistory(items)
+          historyLoaded = true
+        }
         setStatus(state)
         setUpdated(Date.now())
-        if (state.busy) historyLoaded = false
         if (state.running) {
           const current = await request('progress?id=' + encodeURIComponent(state.running))
           if (cancelled) return
           setDetail(current)
           setHistory((old) => [current, ...old.filter((item) => item.id !== current.id)])
-        } else if (!state.busy && !historyLoaded) {
-          const items = await request('history')
-          if (!cancelled) {
-            setHistory(items)
-            historyLoaded = true
-          }
         } else if (state.busy) delay = checkInterval
         if (!cancelled) setError('')
       } catch (reason) {
-        if (!cancelled) setError(String(reason))
+        if (cancelled) return
+        if (state && !state.busy) {
+          setStatus(state)
+          setHistory([])
+        }
+        setError(String(reason))
       }
       if (!cancelled && !document.hidden) timer = window.setTimeout(refresh, delay)
     }
@@ -56,7 +80,7 @@ export function useMonitoring(paused: boolean, viewingResults: boolean) {
       clearTimeout(timer)
       document.removeEventListener('visibilitychange', visible)
     }
-  }, [paused, viewingResults])
+  }, [paused, viewingResults, revision])
 
-  return { updated, status, setStatus, history, detail, error }
+  return { updated, status, setStatus, history, detail, error, forgetSeries }
 }

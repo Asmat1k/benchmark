@@ -37,6 +37,66 @@ class DashboardTests(unittest.TestCase):
         paths.start()
         self.addCleanup(paths.stop)
 
+    # Delete a preparation while retaining the source config and other archive entries.
+    def test_delete_preparation(self):
+        (self.series / "schedule.json").write_text('{"runs":[]}')
+        other = self.series.parent / "other"
+        other.mkdir()
+        (other / "schedule.json").write_text('{"runs":[]}')
+        self.config.write_text("unchanged")
+        self.jobs.job = dict(action="prepare", exit=0)
+        self.assertNotIn("last_deleted", self.jobs.status())
+        with patch("data_api.MAIN", self.series.parent):
+            self.assertEqual(self.jobs.submit("/api/delete", {"id": self.series.name}), {"deleted": self.series.name})
+            self.assertEqual([row["id"] for row in backend.data_api.get("/api/history", {})], ["other"])
+        self.assertFalse(self.series.exists())
+        self.assertFalse(backend.LATEST.exists())
+        self.assertIsNone(self.jobs.status()["prepared"])
+        self.assertIsNone(self.jobs.job)
+        self.assertEqual(self.jobs.status()["last_deleted"], self.series.name)
+        self.assertEqual(self.config.read_text(), "unchanged")
+
+    # Report a deleted series even when its stale pointer cannot be removed.
+    def test_delete_pointer_warning(self):
+        (self.series / "schedule.json").write_text('{"runs":[]}')
+        with patch.object(Path, "unlink", side_effect=PermissionError):
+            result = self.jobs.submit("/api/delete", {"id": self.series.name})
+        self.assertTrue(result["warning"])
+        self.assertFalse(self.series.exists())
+        self.assertEqual(self.jobs.status()["last_deleted"], self.series.name)
+        self.assertIsNone(self.jobs.status()["prepared"])
+
+    # Preserve the current preparation when removing an older result.
+    def test_delete_result(self):
+        other = self.series.parent / "old"
+        other.mkdir()
+        (other / "schedule.json").write_text('{"runs":[]}')
+        (other / "outcomes.json").write_text('{"runs":[]}')
+        (other / "source").symlink_to(self.config)
+        self.jobs.job = dict(action="start", series="old", exit=0)
+        self.jobs.log.write(b"old")
+        self.jobs.submit("/api/delete", {"id": "old"})
+        self.assertFalse(other.exists())
+        self.assertTrue(self.config.is_file())
+        self.assertIsNone(self.jobs.job)
+        self.assertEqual(self.jobs.output(0)["text"], "")
+        self.assertEqual(self.jobs.status()["prepared"]["id"], self.series.name)
+
+    # Reject busy, malformed and symlinked targets before touching files.
+    def test_delete_rejections(self):
+        (self.series.parent / "alias").symlink_to(self.series)
+        for name in (None, "", "..", "../configs", "alias", self.series.name):
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                self.jobs.submit("/api/delete", {"id": name})
+        (self.series / "schedule.json").write_text('{"runs":[]}')
+        for name in ("alias", self.series.name.upper()):
+            with self.subTest(name=name), self.assertRaises(ValueError):
+                self.jobs.submit("/api/delete", {"id": name})
+        with patch("backend.running", return_value=self.series.name), self.assertRaises(ValueError):
+            self.jobs.submit("/api/delete", {"id": self.series.name})
+        self.assertTrue(self.series.is_dir())
+        self.assertTrue(backend.LATEST.is_file())
+
     # Refuse stale selections, arbitrary commands and expired deadlines before spawn.
     def test_rejections(self):
         with patch("backend.subprocess.Popen") as popen:

@@ -46,7 +46,7 @@ function Summary({ a, b }: { a: Snapshot; b: Snapshot }) {
         />
       )}
       <Card title="Условия эксперимента">
-        <Flex vertical gap={12}>
+        <Flex vertical gap="middle">
           <Typography.Text>
             Различий в таблице — {changed.length}. {missing && 'Часть условий неизвестна.'}{' '}
             {changed.length > 0 && 'Различия могут влиять на результаты.'}
@@ -88,7 +88,7 @@ function Summary({ a, b }: { a: Snapshot; b: Snapshot }) {
         <Empty description="Нет общих профилей и транспортов с успешными прогонами в обоих отчётах." />
       ) : (
         <Card title="Медианы по прогонам">
-          <Typography.Paragraph>
+          <Typography.Paragraph style={{ marginBottom: 16 }}>
             Описательное сравнение без проверки статистической значимости. Показаны общие профили и
             транспорты. В скобках — число прогонов с доступной метрикой. Разность для долей дана в процентных
             пунктах.
@@ -168,21 +168,23 @@ export default function Compare({ history, id, other, onSelect }: {
   return (
     <>
       <Card>
-        <Flex wrap gap={12}>
+        <Flex wrap gap="small">
           <Select
             aria-label="Серия A"
             prefix="A"
-            style={{ flex: '1 1 335px' }}
+            style={{ flex: '1 1 335px', minWidth: 0 }}
             options={options}
-            value={a}
+            placeholder="Выберите серию"
+            value={history.some((item) => item.id === a) ? a : null}
             onChange={(value) => onSelect(value, value === b ? a : b)}
           />
           <Select
             aria-label="Серия B"
             prefix="B"
-            style={{ flex: '1 1 335px' }}
+            style={{ flex: '1 1 335px', minWidth: 0 }}
             options={options.filter((item) => item.value !== a)}
-            value={b}
+            placeholder="Выберите серию"
+            value={history.some((item) => item.id === b) ? b : null}
             onChange={(value) => onSelect(a, value)}
           />
         </Flex>

@@ -42,12 +42,24 @@
 .ant-layout-content {
   width: 92%;
   max-width: 1280px;
-  margin: 30px auto 60px;
+  margin: 24px auto 48px;
   overflow-wrap: anywhere;
+}
+.ant-layout-header > .ant-flex {
+  height: 100%;
+}
+.ant-card .ant-card-head-wrapper {
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-block: 8px;
+}
+.ant-layout-content .ant-card .ant-card-head-title {
+  flex-basis: auto;
+  white-space: normal;
 }
 .brand {
   display: flex;
-  gap: 10px;
+  gap: 8px;
   align-items: center;
   font-size: 21px;
   font-weight: 700;
@@ -103,8 +115,8 @@ h1 {
 }
 .metrics {
   border-top: 1px solid #ffffff38;
-  padding-top: 19px;
-  margin-top: 23px;
+  padding-top: 16px;
+  margin-top: 24px;
 }
 .metrics .ant-statistic-content {
   color: white;
@@ -116,12 +128,21 @@ h1 {
 }
 .caption {
   color: var(--muted);
-  margin-top: 5px;
+}
+.ant-table .caption {
+  margin-top: 8px;
+}
+.journal .ant-card-body > * + * {
+  margin-top: 16px;
+}
+.journal .ant-card-body > .ant-typography {
+  display: block;
 }
 .console {
+  margin: 0;
   background: #0d1527;
   color: #d7e5ff;
-  padding: 20px;
+  padding: 16px;
   border-radius: 10px;
   white-space: pre-wrap;
   overflow: auto;
@@ -154,16 +175,6 @@ h1 {
     border: 0;
   }
 
-  .ant-layout-content {
-    margin-top: 24px;
-  }
-  .blueprint .ant-card-body {
-    padding: 20px;
-  }
-  .ant-card .ant-card-head-wrapper {
-    flex-wrap: wrap;
-    padding-block: 10px;
-  }
   .ant-select {
     max-width: 100%;
   }
@@ -173,8 +184,11 @@ h1 {
   .ant-layout-header .location {
     display: none;
   }
-  .ant-layout-header > .ant-flex {
-    justify-content: space-between;
+  .ant-card:not(.ant-card-small) > .ant-card-body {
+    padding: 16px;
+  }
+  .ant-card:not(.ant-card-small) > .ant-card-head {
+    padding-inline: 16px;
   }
   h1 {
     font-size: 24px;
@@ -206,6 +220,21 @@ h1 {
 }
 @media (max-width: 1180px) {
   .last-update {
+    display: none;
+  }
+}
+.config-toolbar {
+  container-type: inline-size;
+}
+@container (min-width: 760px) and (max-width: 1080px) {
+  .config-toolbar .ant-select {
+    --config-width: clamp(150px, 100cqi - 650px, 280px);
+  }
+  .config-toolbar .ant-btn.config-reset {
+    width: 37px;
+    padding-inline: 0;
+  }
+  .config-reset > span:not(.ant-btn-icon) {
     display: none;
   }
 }

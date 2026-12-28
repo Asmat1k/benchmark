@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { Alert, Button, Card, Descriptions, Empty, Flex, Progress, Tag, Typography } from 'antd'
+import { Alert, Button, Card, Descriptions, Empty, Flex, Progress, Spin, Tag, Typography } from 'antd'
 import type { Detail } from '../shared/api'
 import { colors, profileLabel, seriesLabel } from '../shared/presentation'
 import './monitoring.css'
@@ -76,9 +76,17 @@ export default function Monitoring({ current, openLog }: Props) {
   }
   return (
     <>
-      <Card title={seriesLabel(id)} extra={<Button onClick={() => openLog(id)}>Журнал серии</Button>}>
-        <Flex vertical gap={12}>
-          <Flex wrap gap={18}>
+      <Card
+        title={
+          <Flex align="center" gap={8}>
+            {active && <Spin size="small" aria-label="Идёт прогон" />}
+            {seriesLabel(id)}
+          </Flex>
+        }
+        extra={<Button onClick={() => openLog(id)}>Журнал серии</Button>}
+      >
+        <Flex vertical gap="middle">
+          <Flex wrap gap="middle">
             <strong>
               Выполнено {finished} из {total}
             </strong>
@@ -152,7 +160,7 @@ export default function Monitoring({ current, openLog }: Props) {
       )}
       <Card title="Карта блоков">
         <Flex vertical gap={16}>
-          <Flex gap={14} wrap>
+          <Flex gap="middle" wrap>
             {Object.entries(legend).map(([state, label]) => (
               <span key={state}>
                 <i className={'block-dot ' + state} /> {label}
@@ -165,7 +173,7 @@ export default function Monitoring({ current, openLog }: Props) {
           {[...profiles].map(([profile, ids]) => (
             <Flex key={profile} gap={8} vertical>
               <strong>{profileLabel(profile)}</strong>
-              <Flex wrap gap={6}>
+              <Flex wrap gap="small">
                 {[...ids].map((block) => {
                   const state = blockState(blocks.get(block)!)
                   const number = blockNumbers.get(block)
@@ -185,8 +193,8 @@ export default function Monitoring({ current, openLog }: Props) {
             </Flex>
           ))}
           {selectedRuns && (
-            <Flex vertical gap={10} className="block-runs">
-              <Flex wrap align="center" gap={12}>
+            <Flex vertical gap="small" className="block-runs">
+              <Flex wrap align="center" gap="middle">
                 <strong>
                   Блок {blockNumbers.get(selectedRuns[0].block)} · {profileLabel(selectedRuns[0].profile)}
                 </strong>
@@ -197,7 +205,7 @@ export default function Monitoring({ current, openLog }: Props) {
                 )}
               </Flex>
               {selectedRuns.map((run) => (
-                <Flex key={run.run_id} wrap gap={10} align="center">
+                <Flex key={run.run_id} wrap gap="small" align="center">
                   <Tag color={colors[run.mode]}>{run.mode}</Tag>
                   <span>{run.run_id}</span>
                   <strong>{statuses[run.status]}</strong>

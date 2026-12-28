@@ -75,20 +75,30 @@ export default function Experiment({
     const remaining = previous ? previous.total - previous.finished : comparison.plan.runs
     const seconds = remaining * comparison.plan.estimated_run_seconds
     const now = Date.now()
-    const finish = now + seconds * 1000
+    const finish = new Date(now + seconds * 1000)
+    const hasEstimate = seconds > 0 && Number.isFinite(finish.getTime())
     const limit = previous?.deadline_utc ? Date.parse(previous.deadline_utc) : now + prepared.budget * 1000
     modal.confirm({
       title: action + (isolated ? ' в изолированном режиме?' : ' с наблюдением?'),
       width: 580,
       content: (
         <Flex vertical gap="middle">
-          <span>Снимок серии {seriesLabel(prepared.id)} · Осталось прогонов {remaining}</span>
-          <div>
-            По плану ≈ {estimate(seconds)}. Если начать сейчас, ориентир окончания сбора — {new Date(finish).toLocaleString('ru')}.
-            Запуск контейнеров, проверки и анализ займут дополнительное время.
-          </div>
-          {finish >= limit && <Alert type="warning" title="Бюджета может не хватить на все прогоны." />}
-          {isolated ? <IsolationGuide id={prepared.id} /> : 'Откроется мониторинг. Обновление данных создаёт дополнительную нагрузку на стенд.'}
+          <Descriptions size="small" column={1}>
+            <Descriptions.Item label="Серия">{seriesLabel(prepared.id)}</Descriptions.Item>
+            <Descriptions.Item label="Осталось прогонов">{remaining}</Descriptions.Item>
+            {hasEstimate && (
+              <Descriptions.Item label="Сбор данных">
+                Около {estimate(seconds)} · до {finish.toLocaleString('ru')}
+              </Descriptions.Item>
+            )}
+          </Descriptions>
+          {hasEstimate && (
+            <Typography.Text type="secondary">Запуск контейнеров, проверки и анализ займут дополнительное время.</Typography.Text>
+          )}
+          {hasEstimate && finish.getTime() >= limit && <Alert type="warning" title="Бюджета может не хватить на все прогоны." />}
+          {isolated ? <IsolationGuide id={prepared.id} /> : (
+            <span>Откроется мониторинг. Обновления каждые 10 секунд увеличат нагрузку на стенд.</span>
+          )}
         </Flex>
       ),
       okText: action,
@@ -127,7 +137,7 @@ export default function Experiment({
               <PlanWarnings plan={plan} />
             </>
           )}
-          <Flex wrap align="center" gap={14}>
+          <Flex wrap align="center" gap="small">
             <Button disabled={busy || !plan} onClick={prepare}>Подготовить новую серию</Button>
             <Typography.Text type="secondary">
               Подготовка включает сборку и проверки. Для продолжения серии повторять их не нужно.
@@ -136,9 +146,9 @@ export default function Experiment({
         </Flex>
       </Card>
       <Card title="Запуск и продолжение">
-        <Typography.Paragraph>Оба режима доступны для любой серии, включая быстрый тест.</Typography.Paragraph>
+        <Typography.Paragraph style={{ marginBottom: 16 }}>Оба режима доступны для любой серии, включая быстрый тест.</Typography.Paragraph>
         <Radio.Group aria-label="Режим запуска" disabled={busy} value={isolated} onChange={(event) => isolate(event.target.value)} style={{
-          display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 260px), 1fr))', gap: 12, marginBottom: 16,
+          display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 260px), 1fr))', gap: 16, marginBottom: 16,
         }}>
           {[
             ['Изолированный режим', 'После запуска панель отключится. Серия продолжится в фоне. Ход измерений можно проверить в журнале.'],

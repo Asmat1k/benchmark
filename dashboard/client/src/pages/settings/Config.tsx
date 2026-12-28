@@ -1,12 +1,14 @@
 import { seriesLabel } from '../../shared/presentation'
 import type { Plan } from '../../shared/api'
-import { useEffect, useMemo, useState } from 'react'
+import { useEffect, useId, useMemo, useState } from 'react'
 import { RotateCcw, Save } from 'lucide-react'
-import { Alert, Button, Card, ConfigProvider, Flex, Input, Modal, Select, Tooltip, Typography } from 'antd'
+import { Alert, App, Button, Card, ConfigProvider, Flex, Input, Modal, Select, Tooltip, Typography } from 'antd'
 import { type Preset, presetKey, presets, presetSource } from './presets'
 import ConfigForm from './ConfigForm'
 import PlanWarnings from './PlanWarnings'
-import { type FileState, request, templatePath, values } from './configApi'
+import { type FileState, request, templatePath } from './configApi'
+import { type Change, configDiff } from './configDiff'
+import ConfigComparison from './ConfigComparison'
 
 type Props = {
   onDirty: (value: boolean) => void
@@ -23,12 +25,13 @@ export default function Config({ snapshot, onDirty, config, onConfig, busy }: Pr
   const [section, setSection] = useState('experiment')
   const [name, setName] = useState('')
   const [problem, setProblem] = useState('')
-  const [status, setStatus] = useState('')
+  const { notification } = App.useApp()
+  const noticeKey = useId()
   const [plan, setPlan] = useState<Plan | null>(null)
   const [pending, setPending] = useState(false)
   const [reset, setReset] = useState(0)
   const [raw, setRaw] = useState(false)
-  const [changes, setChanges] = useState<string[]>()
+  const [changes, setChanges] = useState<Change[]>()
   const dirty = file && (!!snapshot || source !== file.source)
   const template = file?.template
   const presetKeys = useMemo(
@@ -90,61 +93,67 @@ export default function Config({ snapshot, onDirty, config, onConfig, busy }: Pr
   function edit(text: string) {
     setSource(text)
     setPlan(null)
-    setStatus('')
     setChanges(undefined)
     setProblem('')
   }
 
-  // Validate a preset before replacing the current draft.
-  async function applyPreset(preset: Preset) {
-    if (!file || (dirty && !confirm('Заменить текущий черновик настройками «' + preset.title + '»?'))) return
+  // Replace the pending notice with the outcome of the same draft operation.
+  async function runOperation(title: string, operation: () => Promise<{ title: string; plan: Plan | null }>) {
     setPending(true)
+    setProblem('')
+    notification.info({ key: noticeKey, title, closable: false })
     try {
+      const result = await operation()
+      const warnings = result.plan?.warnings
+      if (warnings?.length) {
+        notification.warning({ key: noticeKey, title: result.title, description: warnings.join(' ') })
+      } else {
+        notification.success({ key: noticeKey, title: result.title })
+      }
+    } catch (error) {
+      const description = error instanceof Error ? error.message : String(error)
+      setProblem(description)
+      notification.error({ key: noticeKey, title: 'Проверьте параметры', description })
+    } finally {
+      setPending(false)
+    }
+  }
+
+  // Validate a preset before replacing the current draft.
+  function applyPreset(preset: Preset) {
+    if (!file || (dirty && !confirm('Заменить текущий черновик настройками «' + preset.title + '»?'))) return
+    return runOperation('Проверяем шаблон «' + preset.title + '»', async () => {
       const text = presetSource(file.template, preset.id)
       const preview = await request(templatePath, { preview: true, source: text })
       edit(text)
       setPlan(preview.plan)
       setReset((count) => count + 1)
       setRaw(false)
-      setStatus('Выбран шаблон «' + preset.title + '». ' + preset.detail + ' Файл на диске не изменён.')
-    } catch (error) {
-      setProblem(String(error))
-    } finally {
-      setPending(false)
-    }
+      return {
+        title: 'Выбран шаблон «' + preset.title + '». ' + preset.detail + ' Файл на диске не изменён.',
+        plan: preview.plan,
+      }
+    })
   }
 
   // Check the plan before showing the changes or committing a reviewed draft.
-  async function check(action: 'preview' | 'review' | 'save') {
-    setProblem('')
-    setStatus('')
-    setPending(true)
-    try {
-      const preview = action !== 'save'
+  function check(action: 'preview' | 'review' | 'save') {
+    const preview = action !== 'save'
+    return runOperation(preview ? 'Проверяем план' : 'Сохраняем ' + destination, async () => {
       const original = !snapshot && destination === config ? file?.source : undefined
       const result = await request(destination, { source, original, preview })
       setPlan(result.plan)
       if (action === 'save') {
         load(result, destination)
         onConfig(destination)
-        setStatus('Сохранено в ' + destination)
-      } else {
-        setRaw(false)
-        setStatus('План проверен')
-        if (action === 'review') {
-          const before = file?.plan ? values(file.source) : new Map()
-          setChanges(
-            [...values(source)]
-              .filter(([key, value]) => before.get(key) !== value)
-              .map(([key, value]) => key + '   ' + (before.get(key) ?? '—') + ' → ' + value),
-          )
-        }
+        return { title: 'Сохранено в ' + destination, plan: result.plan }
       }
-    } catch (error) {
-      setProblem(String(error instanceof Error ? error.message : error))
-    } finally {
-      setPending(false)
-    }
+      setRaw(false)
+      if (action === 'review') {
+        setChanges(configDiff(file?.plan ? file.source : undefined, source))
+      }
+      return { title: 'План проверен', plan: result.plan }
+    })
   }
 
   if (!file)
@@ -164,18 +173,17 @@ export default function Config({ snapshot, onDirty, config, onConfig, busy }: Pr
       <Card loading />
     )
   return (
-    <Flex vertical gap="middle">
+    <Flex vertical gap="large">
       {snapshot && <Alert type="info" title={'Копия снимка ' + seriesLabel(snapshot)} description="Сохраните под новым именем. Исходная серия останется без изменений." />}
-      <Flex wrap align="center" gap="small">
+      <Flex wrap align="center" gap="small" className="config-toolbar">
         <Select
           aria-label="Файл конфигурации"
           disabled={locked}
-          style={{ width: 280, maxWidth: '100%' }}
+          style={{ width: 'var(--config-width, 280px)', maxWidth: '100%' }}
           value={snapshot ? 'Снимок ' + seriesLabel(snapshot) : config}
           options={file.files.map((value) => ({ value }))}
           onChange={(path) => {
             if (!dirty || confirm('Отменить изменения и открыть другой файл?')) {
-              setStatus('')
               onConfig(path)
             }
           }}
@@ -189,31 +197,31 @@ export default function Config({ snapshot, onDirty, config, onConfig, busy }: Pr
         </Tooltip>
         <Tooltip title="Вернуть последнюю сохранённую версию выбранного файла.">
           <Button
+            aria-label="Отменить правки"
+            className="config-reset"
             disabled={!dirty || pending}
             onClick={() => {
               load(file, snapshot ? templatePath : config)
-              setStatus('')
             }}
             icon={<RotateCcw size={15} />}
           >
-            Отменить правки
+            <span>Отменить правки</span>
           </Button>
         </Tooltip>
-      </Flex>
-      <Flex wrap gap="small" align="center">
-        <Typography.Text strong>Шаблоны</Typography.Text>
-        {presets.map((preset) => (
-          <Tooltip key={preset.id} title={preset.detail}>
-            <Button
-              type={activePreset === preset.id ? 'primary' : 'default'}
-              aria-pressed={activePreset === preset.id}
-              disabled={locked}
-              onClick={() => applyPreset(preset)}
-            >
-              {preset.title}
-            </Button>
-          </Tooltip>
-        ))}
+        <Flex wrap gap="small" justify="end" style={{ marginInlineStart: 'auto' }}>
+          {presets.map((preset) => (
+            <Tooltip key={preset.id} title={preset.detail}>
+              <Button
+                type={activePreset === preset.id ? 'primary' : 'default'}
+                aria-pressed={activePreset === preset.id}
+                disabled={locked}
+                onClick={() => applyPreset(preset)}
+              >
+                {preset.title}
+              </Button>
+            </Tooltip>
+          ))}
+        </Flex>
       </Flex>
       <Card size="small">
         <Flex wrap gap="middle" align="center">
@@ -240,7 +248,6 @@ export default function Config({ snapshot, onDirty, config, onConfig, busy }: Pr
       {problem && !changes && (
         <Alert showIcon type="error" title="Проверьте параметры" description={problem} />
       )}
-      {status && <Alert showIcon type="success" title={status} />}
       <ConfigProvider componentDisabled={locked}>
         <Card>
           {raw ? (
@@ -272,7 +279,7 @@ export default function Config({ snapshot, onDirty, config, onConfig, busy }: Pr
                 suffix=".yaml"
                 aria-label="Имя файла"
                 value={name}
-                style={{ width: 280, maxWidth: '100%' }}
+                style={{ width: 'var(--config-width, 280px)', maxWidth: '100%' }}
                 onChange={(event) => {
                   setName(event.target.value)
                   setChanges(undefined)
@@ -303,6 +310,27 @@ export default function Config({ snapshot, onDirty, config, onConfig, busy }: Pr
       </ConfigProvider>
       <Modal
         title={'Сохранить ' + destination + '?'}
+        centered
+        width={840}
+        styles={{
+          container: { display: 'flex', flexDirection: 'column', maxHeight: 'calc(100dvh - 32px)' },
+          header: { paddingInlineEnd: 32, overflowWrap: 'anywhere', marginBottom: 16 },
+          body: { overflowY: 'auto', overflowWrap: 'anywhere' },
+          footer: { marginTop: 16 },
+        }}
+        footer={(buttons) => (
+          <>
+            {problem && (
+              <Alert
+                showIcon
+                type="error"
+                title={problem}
+                style={{ textAlign: 'start', marginBottom: 16, maxHeight: '25dvh', overflow: 'auto', overflowWrap: 'anywhere' }}
+              />
+            )}
+            {buttons}
+          </>
+        )}
         open={!!changes}
         okText={<Tooltip title="Записать проверенные настройки в выбранный файл.">Сохранить</Tooltip>}
         cancelText="Отмена"
@@ -311,13 +339,10 @@ export default function Config({ snapshot, onDirty, config, onConfig, busy }: Pr
         onOk={() => check('save')}
         onCancel={() => !pending && setChanges(undefined)}
       >
-        {plan && <PlanWarnings plan={plan} original={file.plan} />}
-        <Typography.Paragraph>
-          <pre style={{ maxHeight: '50vh', overflow: 'auto' }}>
-            {changes?.join('\n') || 'Значения параметров совпадают с исходными.'}
-          </pre>
-        </Typography.Paragraph>
-        {problem && <Alert type="error" title={problem} />}
+        <Flex vertical gap="middle">
+          {plan && <PlanWarnings plan={plan} original={file.plan} />}
+          {changes && <ConfigComparison changes={changes} />}
+        </Flex>
       </Modal>
     </Flex>
   )

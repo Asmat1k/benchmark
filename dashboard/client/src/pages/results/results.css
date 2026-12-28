@@ -1,18 +1,17 @@
 .results-view {
   display: grid;
-  gap: 20px;
+  gap: 24px;
   grid-template-columns: minmax(0, 1fr);
 }
 .result-chart {
   height: 300px;
   margin: 16px 0;
 }
-.results-view img {
-  width: 100%;
-  margin-top: 20px;
+.results-view .ant-image {
+  margin-top: 16px;
 }
 .results-view pre {
-  margin: 20px 0 0;
+  margin: 16px 0 0;
   padding: 16px;
   max-height: 500px;
   overflow: auto;
@@ -20,7 +19,7 @@
 .result-files {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr));
-  gap: 14px;
+  gap: 16px;
   overflow-wrap: anywhere;
 }
 .result-figure {
@@ -29,7 +28,7 @@
 .result-figure:fullscreen {
   display: flex;
   flex-direction: column;
-  padding: 20px;
+  padding: 24px;
   background: var(--panel);
 }
 .result-figure:fullscreen .result-chart {

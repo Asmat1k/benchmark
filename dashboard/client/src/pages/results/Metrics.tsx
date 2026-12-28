@@ -173,7 +173,7 @@ export function Metrics({ id, runs, openLog }: {
   return (
     <>
       <Card>
-        <Flex gap="middle" wrap align="center">
+        <Flex gap="small" wrap align="center">
           <Select
             aria-label="Сетевой профиль"
             prefix="Профиль"

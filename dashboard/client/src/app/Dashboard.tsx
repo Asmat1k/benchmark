@@ -20,10 +20,11 @@ const Results = lazy(() => import('../pages/results/Results'))
 const defaultConfig = 'configs/benchmark.yaml'
 // Coordinate navigation, local jobs and low-frequency monitoring.
 export default function Dashboard({ dark, toggle }: { dark: boolean; toggle: () => void }) {
-  const { modal, message } = App.useApp()
+  const { modal, notification } = App.useApp()
   const [locationState, navigate] = useState(route)
   const { page, id: selected, run: logRun, other } = locationState
   const [dirty, setDirty] = useState(false)
+  const [inspecting, setInspecting] = useState(false)
   const [readiness, setReadiness] = useState<Readiness>()
   const [config, choose] = useState(() => localStorage.getItem('config') || defaultConfig)
   // Keep the address bar and the selected series in sync across back and forward.
@@ -68,7 +69,18 @@ export default function Dashboard({ dark, toggle }: { dark: boolean; toggle: () 
   const [isolated, isolate] = useState(true)
   const [closed, close] = useState<'exit' | 'start'>()
   const [sending, send] = useState(false)
-  const { updated, status, setStatus, history, detail, error } = useMonitoring(!!closed || sending, page === 'results')
+  const { updated, status, setStatus, history, detail, error, forgetSeries } = useMonitoring(!!closed || sending, page === 'results')
+  // Keep a single connection warning until polling recovers or the panel closes.
+  useEffect(() => {
+    if (!error || closed) return
+    notification.error({
+      key: 'connection',
+      title: error,
+      description: 'Проверьте, запущена ли панель. Повторное подключение выполняется автоматически.',
+      closable: false,
+    })
+    return () => notification.destroy('connection')
+  }, [error, closed, notification])
   const busy = !status || status.busy || sending || !!error
   const prepared = status?.prepared
   const job = status?.job
@@ -105,7 +117,7 @@ export default function Dashboard({ dark, toggle }: { dark: boolean; toggle: () 
       })
       .catch((reason) => {
         if (ignore) return
-        message.error(String(reason))
+        notification.error({ key: 'config', title: 'Не удалось загрузить конфигурацию', description: String(reason) })
         if (config !== defaultConfig && [400, 404].includes(reason.status)) {
           localStorage.removeItem('config')
           choose(defaultConfig)
@@ -118,17 +130,19 @@ export default function Dashboard({ dark, toggle }: { dark: boolean; toggle: () 
   // Submit an allowlisted action and release the page after isolated startup.
   async function run(action: string, series = prepared?.id) {
     send(true)
+    notification.info({ key: 'submit', title: 'Запуск команды…', closable: false })
     try {
       const result: Job = await request('run', { action, config, isolated, series })
+      notification.destroy('submit')
       if (result.isolated) {
         close('start')
         return
       }
-      if (action === 'start' && isolated) message.warning('Изоляция не подтверждена. Проверьте журнал серии.')
+      if (action === 'start' && isolated) notification.warning({ key: 'isolation', title: 'Изоляция не подтверждена. Проверьте журнал серии.' })
       setStatus((old) => old && { ...old, job: result, busy: true })
       show(action === 'start' && !isolated ? 'monitoring' : 'terminal')
     } catch (reason) {
-      message.error(String(reason))
+      notification.error({ key: 'submit', title: 'Не удалось запустить команду', description: String(reason) })
     } finally {
       send(false)
     }
@@ -148,7 +162,7 @@ export default function Dashboard({ dark, toggle }: { dark: boolean; toggle: () 
           await request('exit', {})
           close('exit')
         } catch (reason) {
-          message.error(String(reason))
+          notification.error({ key: 'exit', title: 'Не удалось отключить панель', description: String(reason) })
         } finally {
           send(false)
         }
@@ -193,16 +207,7 @@ export default function Dashboard({ dark, toggle }: { dark: boolean; toggle: () 
       status={status}
       busy={busy}
     >
-      {error && (
-        <Alert
-          type="error"
-          title={error}
-          description="Проверьте, запущена ли панель. Повторное подключение выполняется автоматически."
-        />
-      )}
-      {(page !== 'monitoring' || !current) && (
-        <ActivityStatus job={job} current={current} page={page} show={show} />
-      )}
+      <ActivityStatus lastDeleted={status?.last_deleted} job={job} current={current} running={running} history={history} page={page} show={show} />
       <Suspense fallback={<Spin />}>
         {page === 'overview' && (
           <Overview
@@ -235,7 +240,10 @@ export default function Dashboard({ dark, toggle }: { dark: boolean; toggle: () 
           />
         )}
 
-        {page === 'checks' && <Checks readiness={readiness} onReadiness={setReadiness} config={config} busy={busy} run={run} />}
+        {page === 'checks' && <Checks
+          readiness={readiness} onReadiness={setReadiness} loading={inspecting} setLoading={setInspecting}
+          config={config} busy={busy} run={run}
+        />}
         {page === 'experiment' && (
           <Experiment
             config={config}
@@ -250,7 +258,7 @@ export default function Dashboard({ dark, toggle }: { dark: boolean; toggle: () 
           />
         )}
         {page === 'history' && !busy && (
-          <History history={history} open={(id) => show('results', id)} repeat={(id) => show('settings', id)}
+          <History history={history} onDeleted={forgetSeries} open={(id) => show('results', id)} repeat={(id) => show('settings', id)}
             compare={(id) => show('compare', id)} openLog={openLog} />
         )}
         {page === 'compare' && !busy && <Compare history={history} id={selected} other={other} onSelect={(a, b) => show('compare', a, b)} />}
@@ -269,9 +277,16 @@ export default function Dashboard({ dark, toggle }: { dark: boolean; toggle: () 
         {page === 'monitoring' && (current
           ? <Monitoring key={current.id} current={current} openLog={openLog} />
           : <Spin />)}
-        {page === 'terminal' && (
-          <Terminal key={[job?.started, selected, logRun].join('/')} busy={busy} initial={selected ? { series: selected, run: logRun } : undefined} job={job ?? null} history={history} active={running ?? null} />
-        )}
+        {page === 'terminal' && (!status ? <Spin /> : (
+          <Terminal
+            key={[job?.started, selected, logRun].join('/')}
+            busy={busy}
+            initial={selected ? { series: selected, run: logRun } : undefined}
+            job={job ?? null}
+            history={history}
+            active={running ?? null}
+          />
+        ))}
       </Suspense>
     </Navigation>
   )

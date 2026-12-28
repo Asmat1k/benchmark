@@ -214,6 +214,16 @@ def fingerprint(value):
     return hashlib.sha256(json.dumps(value, sort_keys=True).encode()).hexdigest() if value else None
 
 
+# Resolve one archive entry without following aliases or accepting nested paths.
+def series_directory(root, series_id):
+    if not isinstance(series_id, str) or not re.fullmatch(r"[\w-][\w.-]*", series_id):
+        raise ValueError("Недопустимый идентификатор серии")
+    directory = child(root, series_id)
+    if not child(directory, "schedule.json").is_file():
+        raise ValueError("Серия не найдена")
+    return directory
+
+
 # Route dashboard requests to read-only series data or the configuration editor.
 def get(path, query):
     if path == "/api/config":
@@ -228,11 +238,7 @@ def get(path, query):
         return summaries
     series_id = query.get("id")
     if series_id:
-        if not re.fullmatch(r"[\w-][\w.-]*", series_id):
-            raise ValueError("Недопустимый идентификатор серии")
-        directory = child(MAIN, series_id)
-        if not child(directory, "schedule.json").is_file():
-            raise ValueError("Серия не найдена")
+        directory = series_directory(MAIN, series_id)
     else:
         folders = history()
         if not folders:

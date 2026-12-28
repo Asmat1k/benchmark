@@ -31,7 +31,7 @@ function Root() {
         },
       }}
     >
-      <App className={dark ? 'dark' : 'light'}>
+      <App notification={{ placement: 'bottomRight', duration: 0 }} className={dark ? 'dark' : 'light'}>
         <Dashboard
           dark={dark}
           toggle={() => {

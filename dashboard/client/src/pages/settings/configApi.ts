@@ -1,4 +1,3 @@
-import { parseDocument } from 'yaml'
 import { sections } from './fields'
 
 import type {Plan} from '../../shared/api'
@@ -23,17 +22,4 @@ export async function request(config: string, body?: object): Promise<FileState>
     throw new Error(/[а-яё]/i.test(data.error) ? data.error : advice + ' ' + data.error)
   }
   return data
-}
-
-// Compare semantic fields even when the YAML formatting differs.
-export function values(source: string) {
-  const result = new Map<string, string>()
-  // Flatten nested mappings and keep lists together.
-  function visit(value: unknown, path: string) {
-    if (value && typeof value === 'object' && !Array.isArray(value)) {
-      for (const [key, item] of Object.entries(value)) visit(item, path ? path + '.' + key : key)
-    } else result.set(path, JSON.stringify(value))
-  }
-  visit(parseDocument(source).toJS(), '')
-  return result
 }

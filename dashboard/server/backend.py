@@ -4,6 +4,7 @@ import json
 import mimetypes
 import os
 import re
+import shutil
 import struct
 import subprocess
 import sys
@@ -114,6 +115,7 @@ class Jobs:
     def __init__(self):
         self.lock = threading.Lock()
         self.job = None
+        self.last_deleted = None
         self.closing = False
         self.log = tempfile.TemporaryFile(buffering=0)
 
@@ -121,7 +123,10 @@ class Jobs:
     def status(self):
         active = running()
         busy = bool(active or (self.job and self.job["exit"] is None))
-        return dict(busy=busy, running=active, prepared=prepared(), job=self.job)
+        status = dict(busy=busy, running=active, prepared=prepared(), job=self.job)
+        if self.last_deleted:
+            status["last_deleted"] = self.last_deleted
+        return status
 
     # Read a bounded chunk without seeking the subprocess output descriptor.
     def output(self, offset):
@@ -144,6 +149,30 @@ class Jobs:
                 return dict(closing=True)
             if self.status()["busy"]:
                 raise ValueError("Стенд занят. Дождитесь окончания текущей задачи.")
+            if path == "/api/delete":
+                directory = data_api.series_directory(MAIN, body.get("id"))
+                series = directory.name
+                if directory not in MAIN.iterdir():
+                    raise ValueError("Укажите точное имя серии.")
+                latest = LATEST.is_file() and LATEST.read_text().strip() == f"results/main/{series}"
+                if latest and LATEST.resolve() != LATEST:
+                    raise ValueError("Недопустимый путь к указателю серии.")
+                shutil.rmtree(directory)
+                if self.job and (series in (self.job.get("series"), self.job.get("analysis_id"))
+                                 or (latest and self.job["action"] == "prepare")):
+                    self.job = None
+                    self.log.seek(0)
+                    self.log.truncate()
+                self.last_deleted = series
+                if latest:
+                    try:
+                        if LATEST.read_text().strip() == f"results/main/{series}":
+                            LATEST.unlink(missing_ok=True)
+                    except FileNotFoundError:
+                        pass
+                    except OSError:
+                        return dict(deleted=series, warning="Не удалось очистить указатель последней серии.")
+                return dict(deleted=series)
             if path == "/api/config":
                 return data_api.save(body)
             if path != "/api/run":

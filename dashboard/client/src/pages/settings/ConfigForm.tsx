@@ -191,6 +191,7 @@ export default function ConfigForm({ source, edit, section, setSection, problem,
               <code>{path.join('.')}</code>
             </>
           }
+          style={{ marginBottom: 0 }}
           htmlFor={key}
           validateStatus={error ? 'error' : undefined}
           help={error ? problem : undefined}
@@ -208,9 +209,9 @@ export default function ConfigForm({ source, edit, section, setSection, problem,
         onChange={setSection}
         items={Object.entries(sections).map(([key, [label]]) => ({ key, label }))}
       />
-      <Alert type="info" showIcon title={sections[section][1]} style={{ marginBottom: 20 }} />
+      <Alert type="info" showIcon title={sections[section][1]} style={{ marginBottom: 16 }} />
       <Form layout="vertical" component={false}>
-        <Row gutter={24}>
+        <Row gutter={[16, 16]}>
           {isMap(group) &&
             group.items.map(({ key }) => {
               const name = String(key)

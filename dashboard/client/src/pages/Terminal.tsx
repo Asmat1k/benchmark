@@ -1,6 +1,6 @@
 import { seriesLabel } from '../shared/presentation'
 import { useEffect, useRef, useState } from 'react'
-import { App, Button, Card, Checkbox, Flex, Input, Select, Tooltip, Typography } from 'antd'
+import { Alert, App, Button, Card, Checkbox, Flex, Input, Select, Tooltip, Typography } from 'antd'
 import { Job, Series, Detail, request } from '../shared/api'
 const logLimit = 200000
 const logInterval = 5000
@@ -29,35 +29,44 @@ export default function Terminal({
   history: Series[]
   active: string | null
 }) {
-  const { message } = App.useApp()
+  const { notification } = App.useApp()
   const [errorsOnly, setErrorsOnly] = useState(false)
   const [id, select] = useState(initial?.series || active || job?.series || '')
   const [file, setFile] = useState(initial?.run ? 'execution-logs/' + initial.run + '.stderr.log' : 'overnight.log')
+  const missing = !!id && !busy && !history.some((item) => item.id === id)
   const [detail, setDetail] = useState<Detail>()
   const [query, filter] = useState('')
   const [output, write] = useState('')
+  const [readError, setReadError] = useState('')
+  const retry = useRef<(() => void) | null>(null)
   const [follow, toggle] = useState(true)
   const box = useRef<HTMLPreElement>(null)
   useEffect(() => {
-    if (!id) return
+    if (!id || missing) return
     let cancelled = false
     request('progress?id=' + encodeURIComponent(id))
       .then((data) => {
         if (!cancelled) setDetail(data)
       })
-      .catch((error) => { if (!cancelled) message.error(error.message) })
+      .catch((error) => { if (!cancelled) notification.error({ key: 'terminal-error', title: error.message }) })
     return () => {
       cancelled = true
     }
-  }, [id])
+  }, [id, missing])
   useEffect(() => {
+    if (missing) return
     let offset: number | undefined
     let cancelled = false
+    let inFlight = false
     let timer: number
     write('')
     // Fetch only bytes appended since the previous read.
     async function read() {
+      clearTimeout(timer)
+      if (inFlight) return
       if (!document.hidden) {
+        inFlight = true
+        setReadError('')
         const params = new URLSearchParams()
         if (id) {
           params.set('id', id)
@@ -75,18 +84,28 @@ export default function Terminal({
             return
           }
         } catch (error) {
-          if (!cancelled) write(String(error))
+          if (cancelled) return
+          if (error instanceof TypeError) {
+            setReadError('Не удалось загрузить журнал. Повторим попытку автоматически.')
+            timer = window.setTimeout(read, logInterval)
+          } else {
+            setReadError(error instanceof Error ? error.message : 'Не удалось прочитать журнал.')
+          }
           return
+        } finally {
+          inFlight = false
         }
       }
       if (!cancelled) timer = window.setTimeout(read, active ? logInterval : 1000)
     }
+    retry.current = read
+    setReadError('')
     read()
     return () => {
       cancelled = true
       clearTimeout(timer)
     }
-  }, [id, file, job?.started, job?.exit, active])
+  }, [id, file, job?.started, job?.exit, active, missing])
   useEffect(() => {
     if (follow && box.current) box.current.scrollTop = box.current.scrollHeight
   }, [output, follow, query])
@@ -113,11 +132,16 @@ export default function Terminal({
     const nodes = box.current?.querySelectorAll('.log-error')
     nodes?.[last ? nodes.length - 1 : 0]?.scrollIntoView({ block: 'center' })
   }
+  if (missing) return (
+    <Alert type="warning" title="Серия не найдена в истории."
+      action={<Button onClick={() => select('')}>Последняя команда</Button>} />
+  )
   return (
-    <Card>
-      <Flex wrap gap={12}>
+    <Card className="journal">
+      <Flex wrap gap="small">
         <Select
           aria-label="Источник"
+          style={{ flex: '1 1 240px', minWidth: 0 }}
           value={id}
           onChange={(value) => {
             select(value)
@@ -131,6 +155,7 @@ export default function Terminal({
         {id && (
           <Select
             aria-label="Журнал"
+            style={{ flex: '1 1 280px', minWidth: 0 }}
             showSearch
             value={file}
             onChange={setFile}
@@ -138,7 +163,7 @@ export default function Terminal({
           />
         )}
         <Input.Search
-          style={{ width: 210 }}
+          style={{ flex: '1 1 210px', minWidth: 0 }}
           placeholder="Фильтр строк"
           allowClear
           onChange={(event) => filter(event.target.value)}
@@ -149,7 +174,7 @@ export default function Terminal({
           </Button>
         </Tooltip>
       </Flex>
-      <Flex wrap gap={12} align="center" style={{ marginTop: 12 }}>
+      <Flex wrap gap="small" align="center">
         <Checkbox checked={errorsOnly} onChange={(event) => setErrorsOnly(event.target.checked)}>
           Только ошибки ({errors.length})
         </Checkbox>
@@ -160,7 +185,11 @@ export default function Terminal({
         </Button>
         <Typography.Text type="secondary">Строк по фильтру — {output ? lines.length : 0}</Typography.Text>
       </Flex>
-      {hint && <p>{hint}</p>}
+      {hint && <div>{hint}</div>}
+      {readError && (
+        <Alert type="warning" showIcon title={readError}
+          action={<Button size="small" onClick={() => retry.current?.()}>Повторить</Button>} />
+      )}
       <pre ref={box} className="console">
         {!output ? 'Вывод пока пуст' : !lines.length ? 'Нет совпадений' : lines.map((line, index) => (
           <span key={index}
@@ -169,9 +198,9 @@ export default function Terminal({
             onDoubleClick={async () => {
               try {
                 await navigator.clipboard.writeText(line)
-                message.success('Строка скопирована')
+                notification.success({ key: 'terminal-success', duration: 3, title: 'Строка скопирована' })
               } catch {
-                message.error('Браузер запретил копирование')
+                notification.error({ key: 'terminal-error', title: 'Браузер запретил копирование' })
               }
             }}
           >{line}{'\n'}</span>

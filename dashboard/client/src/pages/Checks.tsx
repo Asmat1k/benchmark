@@ -1,5 +1,4 @@
-import { useState } from 'react'
-import { Alert, Button, Card, Flex, Table, Tabs, Tag, Tooltip, Typography } from 'antd'
+import { Alert, App, Button, Card, Flex, Table, Tabs, Tag, Tooltip, Typography } from 'antd'
 import { Play } from 'lucide-react'
 import { request } from '../shared/api'
 import { checks } from '../shared/checks'
@@ -23,26 +22,39 @@ export default function Checks({
   config,
   busy,
   run,
+  loading,
+  setLoading,
   onReadiness,
   readiness: report,
 }: {
   config: string
   busy: boolean
   run: (action: string) => void
+  loading: boolean
+  setLoading: (loading: boolean) => void
   onReadiness: (result: Readiness) => void
   readiness?: Readiness
 }) {
-  const [loading, setLoading] = useState(false)
-  const [error, setError] = useState('')
+  const { notification } = App.useApp()
 
   // Refresh the environment snapshot shared with the overview.
   async function inspect() {
     setLoading(true)
-    setError('')
+    const key = 'readiness'
+    notification.info({ key, title: 'Проверяем окружение…', closable: false })
     try {
-      onReadiness(await request('readiness'))
+      const result: Readiness = await request('readiness')
+      onReadiness(result)
+      const failures = result.checks.filter((item) => item.ok === false)
+      const skipped = result.checks.filter((item) => item.ok === null && item.value !== 'При запуске серии')
+      notification.open({
+        key,
+        type: failures.length ? 'error' : skipped.length ? 'warning' : 'success',
+        title: failures.length ? 'Обнаружены проблемы' : skipped.length ? 'Часть проверок пропущена' : 'Окружение проверено',
+        description: (failures.length ? failures : skipped).map((item) => item.name).join(', '),
+      })
     } catch (reason) {
-      setError(String(reason))
+      notification.error({ key, title: 'Не удалось проверить окружение', description: String(reason) })
     } finally {
       setLoading(false)
     }
@@ -98,7 +110,7 @@ export default function Checks({
             label: 'Диагностика стенда',
             children: (
               <Flex vertical gap={16}>
-                <Flex wrap align="center" gap={12}>
+                <Flex wrap align="center" gap="small">
                   <Button type="primary" loading={loading} disabled={busy} onClick={inspect}>
                     {loading ? 'Проверяем окружение…' : report ? 'Проверить ещё раз' : 'Проверить окружение'}
                   </Button>
@@ -107,7 +119,6 @@ export default function Checks({
                   </Typography.Text>
                 </Flex>
                 {busy && <Alert type="info" title="Когда стенд освободится, вы сможете запустить проверку." />}
-                {error && <Alert showIcon type="error" title={error} />}
                 {report && (
                   <strong>
                     Пройдено {passed} из {tested.length} выполненных проверок ·{' '}
@@ -150,7 +161,7 @@ export default function Checks({
                   Отдельный запуск нужен для диагностики и занимает около 5–16 мин.
                   При первой ошибке проверки остановятся. Вывод доступен в журналах.
                 </div>
-                <Flex wrap align="center" gap={12}>
+                <Flex wrap align="center" gap="small">
                   <Button disabled={busy || loading} onClick={() => run('all')}>
                     Запустить базовые
                   </Button>
@@ -164,10 +175,10 @@ export default function Checks({
             key: 'tools',
             label: 'Инструменты разработчика',
             children: (
-              <>
-                <p>Файл настроек — {config}. Вывод откроется в журналах.</p>
+              <Flex vertical gap="middle">
+                <span>Файл настроек — {config}. Вывод откроется в журналах.</span>
                 {commands(tools)}
-              </>
+              </Flex>
             ),
           },
         ]}

@@ -120,13 +120,13 @@ export default function Navigation({
       </Layout.Sider>
       <Layout>
         <Layout.Header>
-          <Flex justify="space-between" align="center">
-            <Flex gap={10} align="center" style={{ minWidth: 0 }}>
+          <Flex justify="space-between" align="center" gap="small">
+            <Flex gap="small" align="center" style={{ minWidth: 0 }}>
               <span className="location">{seriesLabel(status?.running || status?.prepared?.id || 'Локальный стенд')}</span>
               {desktop && docker && <Tooltip title="По последней проверке окружения"><Tag>Docker · {docker}</Tag></Tooltip>}
               {desktop && updated && <span className="last-update">Обновлено в {new Date(updated).toLocaleTimeString('ru')}</span>}
             </Flex>
-            <Flex align="center" gap={12}>
+            <Flex align="center" gap="small">
               <Tag color={error ? 'red' : busy ? 'gold' : 'green'}>
                 {error ? 'Нет связи' : !status ? 'Подключение' : busy ? 'Стенд занят' : 'Нет активных задач'}
               </Tag>
@@ -159,8 +159,8 @@ export default function Navigation({
           </Flex>
         </Layout.Header>
         <Layout.Content>
-          <Flex vertical gap={20}>
-            <Flex align="center" justify="space-between" wrap gap={12}>
+          <Flex vertical gap="large">
+            <Flex align="center" justify="space-between" wrap gap="small">
               <h1>{sections[page].label}</h1>
             </Flex>
             {children}

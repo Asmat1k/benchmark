@@ -3,48 +3,66 @@ import { seriesLabel } from '../shared/presentation'
 import { useState } from 'react'
 import { App, Button, Card, Flex, Input, Modal, Select, Table, Tooltip, Typography } from 'antd'
 import { Trash2 } from 'lucide-react'
-import type { Series } from '../shared/api'
-import { isHidden, readNotes, setHidden } from '../shared/notes'
+import { request, type Series } from '../shared/api'
+import { readNotes } from '../shared/notes'
 import { fileUrl } from './results/Files'
 
 const millisecondsPerMinute = 60_000
 
 type Props = {
   history: Series[]
+  onDeleted: (id: string) => void
   open: (id: string) => void
   repeat: (id: string) => void
   compare: (id: string) => void
   openLog: (id: string) => void
 }
 
-// Search the archive and edit local labels without modifying saved series.
-export default function History({ history, open, repeat, compare, openLog }: Props) {
-  const { message } = App.useApp()
+// Manage saved series and their browser-local annotations.
+export default function History({ history, onDeleted, open, repeat, compare, openLog }: Props) {
+  const { notification } = App.useApp()
   const [query, search] = useState('')
   const [filter, setFilter] = useState('')
   const [draft, edit] = useState<{ id: string; name: string; notes: string }>()
   const [target, setTarget] = useState<{ id: string; name: string }>()
   const [confirmation, setConfirmation] = useState('')
-  const [showHidden, setShowHidden] = useState(false)
-  const hidden = new Set(history.filter(({ id }) => isHidden(id)).map(({ id }) => id))
+  const [deleting, setDeleting] = useState(false)
+  const states = ['', ...new Set(history.map(seriesState))]
+  const activeFilter = states.includes(filter) ? filter : ''
   const rows = history
-    .filter(({ id }) => hidden.has(id) === showHidden)
     .map((series) => ({ ...series, ...readNotes(series.id) }))
     .filter(
       (series) =>
-        (!filter || seriesState(series) === filter) &&
+        (!activeFilter || seriesState(series) === activeFilter) &&
         [series.id, seriesLabel(series.id), series.name, series.notes].join(' ').toLowerCase().includes(query.trim().toLowerCase()),
     )
-  // Require the displayed name before hiding and allow direct restoration.
-  function changeVisibility(id: string, hide: boolean) {
-    if (hide && (!target || confirmation !== target.name)) return
+  // Remove browser metadata only after the server confirms the deletion.
+  async function deleteSeries() {
+    if (!target || deleting || confirmation !== target.name) return
+    const { id } = target
+    const key = 'delete:' + id
+    setDeleting(true)
+    notification.info({ key, title: 'Удаляем серию…', closable: false })
+    let warning: string | undefined
     try {
-      setHidden(id, hide)
-      if (!hide) setShowHidden(false)
-      setTarget(undefined)
-    } catch {
-      message.error('Браузер не смог сохранить изменения истории.')
+      const result = await request('delete', { id })
+      warning = result.warning
+    } catch (reason) {
+      notification.error({ key, title: 'Не удалось удалить серию', description: String(reason) })
+      return
+    } finally {
+      setDeleting(false)
     }
+    onDeleted(id)
+    setTarget(undefined)
+    try {
+      localStorage.removeItem('series:' + id)
+      localStorage.removeItem('hidden:' + id)
+      for (const field of ['profile', 'metric', 'mode']) localStorage.removeItem(`results.${id}.${field}`)
+    } catch {
+      warning = [warning, 'Не удалось очистить данные браузера.'].filter(Boolean).join(' ')
+    }
+    notification.open({ key, type: warning ? 'warning' : 'success', title: 'Серия удалена', description: warning || target.name })
   }
 
   // Persist only explicit edits to this series.
@@ -57,13 +75,13 @@ export default function History({ history, open, repeat, compare, openLog }: Pro
       )
       edit(undefined)
     } catch {
-      message.error('Браузер не смог сохранить заметки.')
+      notification.error({ key: 'history-error', title: 'Браузер не смог сохранить заметки.' })
     }
   }
   return (
     <Card>
-      <Flex vertical gap={16}>
-        <Flex wrap gap={12}>
+      <Flex vertical gap="middle">
+        <Flex wrap gap="small">
           <Input
             allowClear
             style={{ maxWidth: 360 }}
@@ -73,19 +91,14 @@ export default function History({ history, open, repeat, compare, openLog }: Pro
           />
           <Select
             aria-label="Состояние серии"
-            value={filter}
+            value={activeFilter}
             onChange={setFilter}
             style={{ width: 200 }}
-            options={['', ...new Set(history.map(seriesState))].map((value) => ({
+            options={states.map((value) => ({
               value,
               label: value || 'Все состояния',
             }))}
           />
-          {hidden.size > 0 && (
-            <Button onClick={() => setShowHidden(!showHidden)}>
-              {showHidden ? 'Вернуться к истории' : `Скрытые серии (${hidden.size})`}
-            </Button>
-          )}
         </Flex>
         <Table
           rowKey="id"
@@ -96,12 +109,12 @@ export default function History({ history, open, repeat, compare, openLog }: Pro
               title: 'Серия',
               width: 290,
               render: (_, row) => (
-                <Flex vertical align="start" gap={4}>
+                <Flex vertical align="start" gap="small">
                   <Typography.Text strong title={row.id}>{row.name || seriesLabel(row.id)}</Typography.Text>
                   {row.name && <Typography.Text type="secondary">{seriesLabel(row.id)}</Typography.Text>}
                   {row.notes && (
                     <Typography.Paragraph
-                      style={{ whiteSpace: 'pre-wrap' }}
+                      style={{ whiteSpace: 'pre-wrap', margin: 0 }}
                       ellipsis={{ rows: 2, expandable: true, symbol: 'Ещё' }}
                     >
                       {row.notes}
@@ -138,7 +151,7 @@ export default function History({ history, open, repeat, compare, openLog }: Pro
               title: 'Успешно',
               width: 155,
               render: (_, row) => (
-                <Flex vertical gap={6}>
+                <Flex vertical gap="small">
                   <span>
                     {row.complete} / {row.total}
                   </span>
@@ -149,7 +162,7 @@ export default function History({ history, open, repeat, compare, openLog }: Pro
             {
               title: 'Действия',
               render: (_, row) => (
-                <Flex wrap gap={6}>
+                <Flex wrap gap="small">
                   <Button size="small" onClick={() => open(row.id)}>
                     Результаты
                   </Button>
@@ -165,24 +178,20 @@ export default function History({ history, open, repeat, compare, openLog }: Pro
                   <Button size="small" onClick={() => repeat(row.id)}>
                     Создать по образцу
                   </Button>
-                  {showHidden && (
-                    <Button size="small" onClick={() => changeVisibility(row.id, false)}>Вернуть в историю</Button>
-                  )}
                 </Flex>
               ),
             },
             {
-              key: 'hide',
-              hidden: showHidden,
+              key: 'delete',
               width: 64,
               align: 'right',
               fixed: 'right',
               render: (_, row) => (
-                <Tooltip title="Скрыть из истории">
+                <Tooltip title="Удалить серию">
                   <Button
                     type="text"
                     danger
-                    aria-label="Скрыть из истории"
+                    aria-label="Удалить серию"
                     icon={<Trash2 size={17} />}
                     onClick={() => {
                       setConfirmation('')
@@ -198,26 +207,33 @@ export default function History({ history, open, repeat, compare, openLog }: Pro
       {target && (
         <Modal
           open
-          title="Скрыть серию из истории?"
-          okText="Скрыть серию"
+          title="Удалить серию безвозвратно?"
+          okText="Удалить серию"
+          confirmLoading={deleting}
           okButtonProps={{ danger: true, disabled: confirmation !== target.name }}
-          onOk={() => changeVisibility(target.id, true)}
-          onCancel={() => setTarget(undefined)}
+          onOk={deleteSeries}
+          onCancel={() => !deleting && setTarget(undefined)}
         >
-          <p>Серия исчезнет из истории и обзора в этом браузере. Данные и заметки сохранятся.
-            Вернуть запись можно в разделе «Скрытые серии».</p>
-          <p>Для подтверждения введите <strong style={{ whiteSpace: 'pre-wrap' }}>{target.name}</strong></p>
-          <Input
-            aria-label="Название серии для подтверждения"
-            autoComplete="off"
-            value={confirmation}
-            onChange={(event) => setConfirmation(event.target.value)}
-          />
+          <Flex vertical gap="middle">
+            <Typography.Text>
+              Подготовка, снимок настроек, журналы и результаты этой серии будут удалены с диска.
+              Исходный файл конфигурации сохранится.
+            </Typography.Text>
+            <Typography.Text code>{target.id}</Typography.Text>
+            <label htmlFor="delete-series">Для подтверждения введите <strong style={{ whiteSpace: 'pre-wrap' }}>{target.name}</strong></label>
+            <Input
+              id="delete-series"
+              disabled={deleting}
+              autoComplete="off"
+              value={confirmation}
+              onChange={(event) => setConfirmation(event.target.value)}
+            />
+          </Flex>
         </Modal>
       )}
       {draft && (
         <Modal open title={seriesLabel(draft.id)} okText="Сохранить" onOk={save} onCancel={() => edit(undefined)}>
-          <Flex vertical gap={12}>
+          <Flex vertical gap="small">
             <Input
               placeholder="Название серии"
               value={draft.name}
