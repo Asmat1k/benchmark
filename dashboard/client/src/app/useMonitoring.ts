@@ -29,19 +29,23 @@ export function useMonitoring(paused: boolean, viewingResults: boolean) {
 
   useEffect(() => {
     if (paused) return
+
     let cancelled = false
     let timer: number
     let historyLoaded = false
     let lastDeleted: string | undefined
+
     // Stop reading archives during a measurement and poll only its progress.
     async function refresh() {
       let delay = statusInterval
       let state: Status | undefined
+
       try {
         state = await request('status') as Status
         if (cancelled) return
         if (state.busy || state.last_deleted !== lastDeleted) historyLoaded = false
         lastDeleted = state.last_deleted
+
         // Publish the idle status together with the final series counts.
         if (!state.busy && !historyLoaded) {
           const items = await request('history')
@@ -49,6 +53,7 @@ export function useMonitoring(paused: boolean, viewingResults: boolean) {
           setHistory(items)
           historyLoaded = true
         }
+
         setStatus(state)
         setUpdated(Date.now())
         if (state.running) {
@@ -64,17 +69,22 @@ export function useMonitoring(paused: boolean, viewingResults: boolean) {
           setStatus(state)
           setHistory([])
         }
+
         setError(String(reason))
       }
+
       if (!cancelled && !document.hidden) timer = window.setTimeout(refresh, delay)
     }
+
     // Resume immediately after the user returns to the dashboard.
     function visible() {
       clearTimeout(timer)
       if (!document.hidden) refresh()
     }
+
     visible()
     document.addEventListener('visibilitychange', visible)
+
     return () => {
       cancelled = true
       clearTimeout(timer)

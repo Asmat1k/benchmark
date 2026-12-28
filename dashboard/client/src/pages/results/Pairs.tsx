@@ -13,6 +13,7 @@ export function Pairs({ pairs }: { pairs: Pair[] }) {
         description="В каждом блоке нужны результаты WS и WT-S со всеми тремя метриками."
       />
     )
+
   return (
     <Card title="Разница WT-S − WS">
       <Typography.Paragraph>

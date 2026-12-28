@@ -36,6 +36,7 @@ function Summary({ a, b }: { a: Snapshot; b: Snapshot }) {
       right: right[key],
     }))
   })
+
   return (
     <>
       {(a.incomplete || b.incomplete) && (
@@ -127,6 +128,7 @@ function Summary({ a, b }: { a: Snapshot; b: Snapshot }) {
 function Pair({ a, b }: { a: string; b: string }) {
   const [values, setValues] = useState<Snapshot[]>()
   const [error, setError] = useState('')
+
   useEffect(() => {
     let stale = false
     Promise.all([a, b].map((id) => request('comparison?id=' + encodeURIComponent(id))))
@@ -136,10 +138,12 @@ function Pair({ a, b }: { a: string; b: string }) {
       .catch((reason) => {
         if (!stale) setError(String(reason))
       })
+
     return () => {
       stale = true
     }
   }, [a, b])
+
   if (error) return <Alert type="error" title={error} />
   return values ? <Summary a={values[0]} b={values[1]} /> : <Spin />
 }
@@ -165,6 +169,7 @@ export default function Compare({ history, id, other, onSelect }: {
       </>
     ),
   }))
+
   return (
     <>
       <Card>

@@ -20,5 +20,6 @@ export function seriesState(series: Series) {
 // Keep the same status wording and colors across archive views.
 export function SeriesStatus({ series }: { series: Series }) {
   const state = seriesState(series)
+
   return <Tag color={colors[state]}><strong>{state}{state === 'С ошибками' && ' · ' + series.failed}</strong></Tag>
 }

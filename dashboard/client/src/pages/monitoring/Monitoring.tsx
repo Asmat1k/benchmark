@@ -14,6 +14,7 @@ const statuses: Record<string, string> = {
   rejected: 'Отклонён',
   interrupted: 'Прерван',
 }
+
 const legend = {
   complete: 'Завершён',
   running: 'В работе',
@@ -21,6 +22,7 @@ const legend = {
   planned: 'Ожидает',
   failed: 'Есть ошибки',
 }
+
 const secondsPerMinute = 60
 const minutesPerHour = 60
 const millisecondsPerSecond = 1000
@@ -28,8 +30,10 @@ const millisecondsPerSecond = 1000
 // Show human-readable elapsed times without updating between controller polls.
 function elapsed(seconds: number) {
   const minutes = Math.floor(seconds / secondsPerMinute)
+
   if (minutes >= minutesPerHour)
     return Math.floor(minutes / minutesPerHour) + ' ч ' + (minutes % minutesPerHour) + ' мин'
+
   return (minutes ? minutes + ' мин ' : '') + Math.floor(seconds % secondsPerMinute) + ' с'
 }
 
@@ -44,12 +48,14 @@ function blockState(runs: Run[]) {
 // Display the controller snapshot without opening a second polling loop.
 export default function Monitoring({ current, openLog }: Props) {
   const [picked, pick] = useState<string>()
+
   if (!current)
     return (
       <Card>
         <Empty description="Сейчас нет активной серии. Мониторинг доступен в режиме наблюдения." />
       </Card>
     )
+
   const { id, runs, finished, total, remaining_seconds: remaining } = current
   const active = runs.find((run) => run.status === 'running')
   const now = Date.parse(current.updated_utc)
@@ -64,16 +70,19 @@ export default function Monitoring({ current, openLog }: Props) {
     if (!profiles.has(run.profile)) profiles.set(run.profile, new Set())
     profiles.get(run.profile)!.add(run.block)
   }
+
   const blockNumbers = new Map([...blocks.keys()].map((block, index) => [block, index + 1]))
   const selected =
     picked && blocks.has(picked)
       ? picked
       : (active?.block ?? runs.find((run) => run.status === 'planned')?.block ?? runs.at(-1)?.block)
   const selectedRuns = selected && blocks.get(selected)
+
   // Measure from the controller timestamp to the last received snapshot.
   function since(start?: string | null) {
     return start ? elapsed(Math.max(0, now - Date.parse(start)) / millisecondsPerSecond) : '—'
   }
+
   return (
     <>
       <Card
@@ -177,6 +186,7 @@ export default function Monitoring({ current, openLog }: Props) {
                 {[...ids].map((block) => {
                   const state = blockState(blocks.get(block)!)
                   const number = blockNumbers.get(block)
+
                   return (
                     <button
                       key={block}

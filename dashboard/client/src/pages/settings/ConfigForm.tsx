@@ -18,6 +18,7 @@ type FieldPath = (string | number)[]
 // Render editable YAML fields for the selected section.
 export default function ConfigForm({ source, edit, section, setSection, problem, locked, reset }: Props) {
   const draft = useMemo(() => parseDocument(source), [source])
+
   const group = draft.get(section)
 
   // Keep the template’s generated profile descriptions aligned with their rows.
@@ -26,6 +27,7 @@ export default function ConfigForm({ source, edit, section, setSection, problem,
     if (isSeq(list))
       list.items.forEach((item, index) => {
         if (!isMap(item)) return
+
         const owner = index === 0 ? list : item
         owner.commentBefore = owner.commentBefore?.replace(
           / Имя профиля с добавленным RTT [0-9.]+ мс и потерями [0-9.]+%\./,
@@ -48,6 +50,7 @@ export default function ConfigForm({ source, edit, section, setSection, problem,
       draft.setIn([...row, 'id'], 'r' + delay * 2 + 'p' + loss)
       refreshProfiles()
     }
+
     edit(draft.toString({ lineWidth: 0 }))
   }
 
@@ -62,12 +65,14 @@ export default function ConfigForm({ source, edit, section, setSection, problem,
         delay: Number(draft.getIn([...row, 'delay_ms'])),
       }
     })
+
     // Insert another profile after the largest current delay.
     function addProfile() {
       const delay = Math.max(...rows.map((item) => item.delay)) + 10
       draft.addIn(path, { id: 'r' + 2 * delay + 'p0', delay_ms: delay, loss_pct: 0 })
       edit(draft.toString({ lineWidth: 0 }))
     }
+
     return (
       <Col span={24} key="profiles">
         <Table
@@ -180,6 +185,7 @@ export default function ConfigForm({ source, edit, section, setSection, problem,
         />
       )
     }
+
     return (
       <Col xs={24} md={12} xl={8} key={key}>
         <Form.Item

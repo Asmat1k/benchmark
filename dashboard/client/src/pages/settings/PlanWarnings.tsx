@@ -5,6 +5,7 @@ import type { Plan } from '../../shared/api'
 // Show consequences of a valid plan without blocking deliberate stress tests.
 export default function PlanWarnings({ plan, original }: { plan: Plan; original?: Plan | null }) {
   const seconds = plan.estimated_run_seconds * plan.runs
+
   return (
     <>
       {Number.isFinite(seconds) && seconds > 0 && (

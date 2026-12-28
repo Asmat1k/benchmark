@@ -32,27 +32,38 @@ export default function Config({ snapshot, onDirty, config, onConfig, busy }: Pr
   const [reset, setReset] = useState(0)
   const [raw, setRaw] = useState(false)
   const [changes, setChanges] = useState<Change[]>()
+
   const dirty = file && (!!snapshot || source !== file.source)
   const template = file?.template
+
   const presetKeys = useMemo(
     () => template ? presets.map(({ id }) => presetKey(template, id)) : [],
     [template],
   )
+
   const draftKey = useMemo(() => presetKey(source), [source])
+
   const activePreset = draftKey && presets[presetKeys.indexOf(draftKey)]?.id
+
   useEffect(() => onDirty(!!dirty), [dirty, onDirty])
+
   useEffect(() => {
     if (!dirty) return
+
     // Protect a draft on reload or tab close as well as in-app navigation.
     function guard(event: BeforeUnloadEvent) {
       event.preventDefault()
       event.returnValue = true
     }
+
     window.addEventListener('beforeunload', guard)
+
     return () => window.removeEventListener('beforeunload', guard)
   }, [dirty])
+
   const destination = 'configs/' + name + '.yaml'
   const locked = busy || pending
+
   // Load a file as an editable draft with the original retained for conflict detection.
   function load(data: FileState, path: string) {
     setReset((count) => count + 1)
@@ -84,6 +95,7 @@ export default function Config({ snapshot, onDirty, config, onConfig, busy }: Pr
       .catch((error) => {
         if (active) setProblem(error.message)
       })
+
     return () => {
       active = false
     }
@@ -148,10 +160,12 @@ export default function Config({ snapshot, onDirty, config, onConfig, busy }: Pr
         onConfig(destination)
         return { title: 'Сохранено в ' + destination, plan: result.plan }
       }
+
       setRaw(false)
       if (action === 'review') {
         setChanges(configDiff(file?.plan ? file.source : undefined, source))
       }
+
       return { title: 'План проверен', plan: result.plan }
     })
   }
@@ -172,6 +186,7 @@ export default function Config({ snapshot, onDirty, config, onConfig, busy }: Pr
     ) : (
       <Card loading />
     )
+
   return (
     <Flex vertical gap="large">
       {snapshot && <Alert type="info" title={'Копия снимка ' + seriesLabel(snapshot)} description="Сохраните под новым именем. Исходная серия останется без изменений." />}

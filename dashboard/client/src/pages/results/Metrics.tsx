@@ -33,6 +33,7 @@ const statuses: Record<string, string> = {
   not_run: 'Без запуска',
   running: 'В работе',
 }
+
 // Restore only options that still exist in the selected series.
 function useFilter<T extends string>(key: string, choices: T[]): [T, (next: T) => void] {
   const [value, setValue] = useState(() => {
@@ -49,17 +50,23 @@ function useFilter<T extends string>(key: string, choices: T[]): [T, (next: T) =
 function Chart({ runs, metric, id }: { runs: Run[]; metric: Metric; id: string }) {
   const [expanded, setExpanded] = useState(false)
   const panel = useRef<HTMLDivElement>(null)
+
   const profile = runs[0].profile
+
   const ref = useRef<HTMLDivElement>(null)
+
   const {
     token: { colorTextSecondary, colorBorderSecondary, colorBgContainer },
   } = theme.useToken()
+
   useEffect(() => {
     // Keep the control in sync when the browser exits fullscreen with Escape.
     function syncFullscreen() {
       setExpanded(document.fullscreenElement === panel.current)
     }
+
     document.addEventListener('fullscreenchange', syncFullscreen)
+
     return () => document.removeEventListener('fullscreenchange', syncFullscreen)
   }, [])
 
@@ -78,6 +85,7 @@ function Chart({ runs, metric, id }: { runs: Run[]; metric: Metric; id: string }
       link.href = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(vector.renderToSVGString())
       vector.dispose()
     }
+
     link.click()
   }
 
@@ -127,13 +135,16 @@ function Chart({ runs, metric, id }: { runs: Run[]; metric: Metric; id: string }
         })),
       })
     }
+
     draw()
     observer.observe(element)
+
     return () => {
       observer.disconnect()
       chart.dispose()
     }
   }, [runs, metric, profile, colorTextSecondary, colorBorderSecondary, colorBgContainer])
+
   return (
     <div ref={panel} className="result-figure">
       <Flex gap="small" wrap justify="end">
@@ -161,15 +172,21 @@ export function Metrics({ id, runs, openLog }: {
   openLog: (id: string, run: string) => void
 }) {
   const profiles = [...new Set(runs.map((run) => run.profile))].sort()
+
   const [profile, setProfile] = useFilter(`results.${id}.profile`, profiles)
   const [metric, setMetric] = useFilter(`results.${id}.metric`, Object.keys(metrics) as Metric[])
+
   const modes = Object.keys(colors).filter((value) => runs.some((run) => run.mode === value && run.profile === profile))
+
   const [savedMode, setMode] = useFilter(`results.${id}.mode`, ['', ...modes])
+
   const mode = modes.includes(savedMode) ? savedMode : ''
+
   const rows = useMemo(
     () => runs.filter((run) => run.profile === profile && (!mode || run.mode === mode)),
     [runs, profile, mode],
   )
+
   return (
     <>
       <Card>

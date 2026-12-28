@@ -22,6 +22,7 @@ function Detail({ id, openLog, analyze }: { id: string } & Actions) {
   const [data, setData] = useState<Analysis>()
   const [error, setError] = useState(false)
   const [section, setSection] = useState(sections[0])
+
   useEffect(() => {
     const controller = new AbortController()
     fetch('/api/results?' + new URLSearchParams({ id }), { signal: controller.signal })
@@ -33,8 +34,10 @@ function Detail({ id, openLog, analyze }: { id: string } & Actions) {
       .catch(() => {
         if (!controller.signal.aborted) setError(true)
       })
+
     return () => controller.abort()
   }, [id])
+
   if (error) return <Alert type="error" title="Не удалось прочитать результаты серии." />
   if (!data) return <Spin />
   return (
@@ -88,6 +91,7 @@ export default function Results({
       })}
     />
   )
+
   if (!current)
     return (
       <Flex vertical gap="middle">
@@ -95,6 +99,7 @@ export default function Results({
         <Alert type="warning" showIcon title={`Серия ${seriesLabel(id ?? '')} не найдена в истории.`} />
       </Flex>
     )
+
   return (
     <div className="results-view">
       <Flex align="center" wrap gap="small">

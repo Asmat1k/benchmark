@@ -4,9 +4,11 @@ import { App, ConfigProvider, theme } from 'antd'
 import ru from 'antd/locale/ru_RU'
 import './main.css'
 import Dashboard from './app/Dashboard'
+
 // Apply the Russian locale and the selected Ant Design theme to every section.
 function Root() {
   const [dark, setDark] = useState(localStorage.getItem('theme') === 'dark')
+
   return (
     <ConfigProvider
       locale={ru}

@@ -33,7 +33,6 @@ export default function Terminal({
   const [errorsOnly, setErrorsOnly] = useState(false)
   const [id, select] = useState(initial?.series || active || job?.series || '')
   const [file, setFile] = useState(initial?.run ? 'execution-logs/' + initial.run + '.stderr.log' : 'overnight.log')
-  const missing = !!id && !busy && !history.some((item) => item.id === id)
   const [detail, setDetail] = useState<Detail>()
   const [query, filter] = useState('')
   const [output, write] = useState('')
@@ -41,25 +40,33 @@ export default function Terminal({
   const retry = useRef<(() => void) | null>(null)
   const [follow, toggle] = useState(true)
   const box = useRef<HTMLPreElement>(null)
+
+  const missing = !!id && !busy && !history.some((item) => item.id === id)
+
   useEffect(() => {
     if (!id || missing) return
+
     let cancelled = false
     request('progress?id=' + encodeURIComponent(id))
       .then((data) => {
         if (!cancelled) setDetail(data)
       })
       .catch((error) => { if (!cancelled) notification.error({ key: 'terminal-error', title: error.message }) })
+
     return () => {
       cancelled = true
     }
   }, [id, missing])
+
   useEffect(() => {
     if (missing) return
+
     let offset: number | undefined
     let cancelled = false
     let inFlight = false
     let timer: number
     write('')
+
     // Fetch only bytes appended since the previous read.
     async function read() {
       clearTimeout(timer)
@@ -72,7 +79,9 @@ export default function Terminal({
           params.set('id', id)
           params.set('name', file)
         }
+
         if (offset !== undefined) params.set('offset', String(offset))
+
         try {
           const chunk = await request('log?' + params)
           if (cancelled) return
@@ -96,19 +105,24 @@ export default function Terminal({
           inFlight = false
         }
       }
+
       if (!cancelled) timer = window.setTimeout(read, active ? logInterval : 1000)
     }
+
     retry.current = read
     setReadError('')
     read()
+
     return () => {
       cancelled = true
       clearTimeout(timer)
     }
   }, [id, file, job?.started, job?.exit, active, missing])
+
   useEffect(() => {
     if (follow && box.current) box.current.scrollTop = box.current.scrollHeight
   }, [output, follow, query])
+
   const files = [
     'overnight.log',
     'analysis.stdout.log',
@@ -123,19 +137,23 @@ export default function Terminal({
   const lines = output.split('\n').filter((line) =>
     (!errorsOnly || failure.test(line)) && line.toLowerCase().includes(term),
   )
+
   const errors = lines.filter((line) => failure.test(line))
   const hint = errors.map(explain).find(Boolean)
   const download = new URLSearchParams(id ? { id, name: file } : { name: 'command.log' })
+
   // Stop following output before moving to a specific error.
   function jump(last: boolean) {
     toggle(false)
     const nodes = box.current?.querySelectorAll('.log-error')
     nodes?.[last ? nodes.length - 1 : 0]?.scrollIntoView({ block: 'center' })
   }
+
   if (missing) return (
     <Alert type="warning" title="Серия не найдена в истории."
       action={<Button onClick={() => select('')}>Последняя команда</Button>} />
   )
+
   return (
     <Card className="journal">
       <Flex wrap gap="small">

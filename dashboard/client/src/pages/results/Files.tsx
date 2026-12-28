@@ -10,10 +10,13 @@ export function fileUrl(id: string, name: string) {
 // Preview original figures and text without executing embedded markup.
 export function Files({ id, files }: { id: string; files: string[] }) {
   const preview = files.filter((name) => /\.(md|png|yaml)$/.test(name))
+
   const [name, setName] = useState(preview.find((item) => item.endsWith('rtt-ecdf.png')) ?? preview[0])
   const [text, setText] = useState('')
+
   useEffect(() => {
     if (!name || name.endsWith('.png')) return
+
     const controller = new AbortController()
     setText('')
     fetch(fileUrl(id, name), { signal: controller.signal })
@@ -25,8 +28,10 @@ export function Files({ id, files }: { id: string; files: string[] }) {
       .catch(() => {
         if (!controller.signal.aborted) setText('Ошибка чтения файла')
       })
+
     return () => controller.abort()
   }, [id, name])
+
   return (
     <>
       {name && (

@@ -27,6 +27,7 @@ export default function History({ history, onDeleted, open, repeat, compare, ope
   const [target, setTarget] = useState<{ id: string; name: string }>()
   const [confirmation, setConfirmation] = useState('')
   const [deleting, setDeleting] = useState(false)
+
   const states = ['', ...new Set(history.map(seriesState))]
   const activeFilter = states.includes(filter) ? filter : ''
   const rows = history
@@ -36,14 +37,17 @@ export default function History({ history, onDeleted, open, repeat, compare, ope
         (!activeFilter || seriesState(series) === activeFilter) &&
         [series.id, seriesLabel(series.id), series.name, series.notes].join(' ').toLowerCase().includes(query.trim().toLowerCase()),
     )
+
   // Remove browser metadata only after the server confirms the deletion.
   async function deleteSeries() {
     if (!target || deleting || confirmation !== target.name) return
+
     const { id } = target
     const key = 'delete:' + id
     setDeleting(true)
     notification.info({ key, title: 'Удаляем серию…', closable: false })
     let warning: string | undefined
+
     try {
       const result = await request('delete', { id })
       warning = result.warning
@@ -53,8 +57,10 @@ export default function History({ history, onDeleted, open, repeat, compare, ope
     } finally {
       setDeleting(false)
     }
+
     onDeleted(id)
     setTarget(undefined)
+
     try {
       localStorage.removeItem('series:' + id)
       localStorage.removeItem('hidden:' + id)
@@ -62,12 +68,14 @@ export default function History({ history, onDeleted, open, repeat, compare, ope
     } catch {
       warning = [warning, 'Не удалось очистить данные браузера.'].filter(Boolean).join(' ')
     }
+
     notification.open({ key, type: warning ? 'warning' : 'success', title: 'Серия удалена', description: warning || target.name })
   }
 
   // Persist only explicit edits to this series.
   function save() {
     if (!draft) return
+
     try {
       localStorage.setItem(
         'series:' + draft.id,
@@ -78,6 +86,7 @@ export default function History({ history, onDeleted, open, repeat, compare, ope
       notification.error({ key: 'history-error', title: 'Браузер не смог сохранить заметки.' })
     }
   }
+
   return (
     <Card>
       <Flex vertical gap="middle">

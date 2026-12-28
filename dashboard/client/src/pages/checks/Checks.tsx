@@ -101,6 +101,7 @@ export default function Checks({
 
   const tested = report?.checks.filter((item) => item.ok !== null) ?? []
   const passed = tested.filter((item) => item.ok).length
+
   return (
     <Card>
       <Tabs

@@ -41,19 +41,26 @@ export default function Experiment({
   isolate: (value: boolean) => void
 }) {
   const { modal } = App.useApp()
+
   const complete = previous && previous.finished === previous.total
   const resume = !!previous?.started_utc
   const action = resume ? 'Продолжить серию' : 'Запустить серию'
   const expired = previous?.deadline_utc && Date.parse(previous.deadline_utc) <= Date.now()
   const blocked = complete ? 'Серия завершена.' : expired ? 'Бюджет серии исчерпан.' : prepared?.blocked
+
   const [review, setComparison] = useState<Comparison>()
+
   const comparison = review?.id === prepared?.id ? review : undefined
+
   const [error, setError] = useState('')
+
   const id = prepared?.id
+
   useEffect(() => {
     setComparison(undefined)
     setError('')
     if (!id || busy || blocked) return
+
     let cancelled = false
     request('launch?' + new URLSearchParams({ id, config }))
       .then((data) => {
@@ -64,6 +71,7 @@ export default function Experiment({
       .catch((reason) => {
         if (!cancelled) setError(String(reason))
       })
+
     return () => {
       cancelled = true
     }
@@ -72,6 +80,7 @@ export default function Experiment({
   // Estimate the remaining work from the prepared snapshot at confirmation time.
   function confirmStart() {
     if (!prepared || !comparison) return
+
     const remaining = previous ? previous.total - previous.finished : comparison.plan.runs
     const seconds = remaining * comparison.plan.estimated_run_seconds
     const now = Date.now()

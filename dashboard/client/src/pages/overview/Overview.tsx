@@ -15,6 +15,7 @@ type Step = { title: string; detail: string; action: string; page: Page }
 // Prefer the active controller and completed results over expired admission data.
 function nextStep(status: Status, series?: Series, current?: Detail): Step {
   const prepared = status.prepared
+
   if (status.running)
     return {
       title: 'Идёт сбор данных',
@@ -27,6 +28,7 @@ function nextStep(status: Status, series?: Series, current?: Detail): Step {
       action: 'Открыть мониторинг',
       page: 'monitoring',
     }
+
   if (!status.busy && series?.analysis_failed)
     return {
       title: 'Ошибка анализа',
@@ -34,6 +36,7 @@ function nextStep(status: Status, series?: Series, current?: Detail): Step {
       action: 'Проверить результаты',
       page: 'results',
     }
+
   if (status.busy || status.job?.exit)
     return {
       title: status.busy ? 'Стенд занят' : 'Последняя команда завершилась с ошибкой',
@@ -41,6 +44,7 @@ function nextStep(status: Status, series?: Series, current?: Detail): Step {
       action: 'Открыть журналы',
       page: 'terminal',
     }
+
   if (series && series.finished === series.total)
     return {
       title: series.report ? 'Сбор завершён' : 'Сбор завершён, отчёт пока недоступен',
@@ -48,6 +52,7 @@ function nextStep(status: Status, series?: Series, current?: Detail): Step {
       action: series.report ? 'Посмотреть результаты' : 'Проверить анализ',
       page: 'results',
     }
+
   if (series?.deadline_utc && Date.parse(series.deadline_utc) <= Date.now())
     return {
       title: 'Бюджет серии исчерпан',
@@ -55,6 +60,7 @@ function nextStep(status: Status, series?: Series, current?: Detail): Step {
       action: 'Открыть результаты',
       page: 'results',
     }
+
   if (prepared?.blocked)
     return {
       title: 'Запуск недоступен',
@@ -62,6 +68,7 @@ function nextStep(status: Status, series?: Series, current?: Detail): Step {
       action: 'Подготовить новую серию',
       page: 'experiment',
     }
+
   if (prepared)
     return {
       title: series?.started_utc ? 'Остались прогоны' : 'Серия подготовлена',
@@ -69,6 +76,7 @@ function nextStep(status: Status, series?: Series, current?: Detail): Step {
       action: series?.started_utc ? 'Условия продолжения' : 'Перейти к запуску',
       page: 'experiment',
     }
+
   return {
     title: 'Новая серия',
     detail: 'Выберите настройки ниже. Подготовка проверит сеть и выполнит пробные измерения.',
@@ -101,6 +109,7 @@ export default function Overview({
 }) {
   const series = history.find((item) => item.id === status?.prepared?.id)
   const step = status && nextStep(status, series, current)
+
   return (
     <>
       <div className="overview-next">

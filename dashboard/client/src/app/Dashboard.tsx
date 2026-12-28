@@ -17,16 +17,20 @@ const History = lazy(() => import('../pages/history/History'))
 const Compare = lazy(() => import('../pages/compare/Compare'))
 const Config = lazy(() => import('../pages/settings/Config'))
 const Results = lazy(() => import('../pages/results/Results'))
+
 const defaultConfig = 'configs/benchmark.yaml'
+
 // Coordinate navigation, local jobs and low-frequency monitoring.
 export default function Dashboard({ dark, toggle }: { dark: boolean; toggle: () => void }) {
   const { modal, notification } = App.useApp()
   const [locationState, navigate] = useState(route)
-  const { page, id: selected, run: logRun, other } = locationState
   const [dirty, setDirty] = useState(false)
   const [inspecting, setInspecting] = useState(false)
   const [readiness, setReadiness] = useState<Readiness>()
   const [config, choose] = useState(() => localStorage.getItem('config') || defaultConfig)
+
+  const { page, id: selected, run: logRun, other } = locationState
+
   // Keep the address bar and the selected series in sync across back and forward.
   useEffect(() => {
     // Restore the editor URL when a browser navigation would discard the draft.
@@ -36,40 +40,24 @@ export default function Dashboard({ dark, toggle }: { dark: boolean; toggle: () 
         window.history.replaceState(null, '', '#' + page + (selected ? '?id=' + encodeURIComponent(selected) : ''))
         return
       }
+
       if (next.page !== page || next.id !== selected) setDirty(false)
       navigate(next)
     }
+
     window.addEventListener('hashchange', restore)
+
     return () => window.removeEventListener('hashchange', restore)
   }, [dirty, page, selected])
-  // Confirm leaving a draft before publishing a shareable local link.
-  function show(next: Page, id?: string, extra?: string) {
-    const params = new URLSearchParams()
-    if (id) params.set('id', id)
-    if (extra) params.set(next === 'compare' ? 'other' : 'run', extra)
-    const hash = '#' + next + (params.toString() ? '?' + params : '')
-    if (hash === location.hash || (page === 'settings' && next === page && !id)) return
-    // Commit a navigation once the user has accepted any draft loss.
-    function go() {
-      window.history.pushState(null, '', hash)
-      setDirty(false)
-      navigate(route())
-      window.scrollTo(0, 0)
-    }
-    if (page === 'settings' && dirty) {
-      modal.confirm({ title: 'Выйти из настроек без сохранения?', okText: 'Выйти', onOk: go })
-    } else go()
-  }
+
   const [revision, reload] = useState(0)
   const [plan, setPlan] = useState<Plan>()
-  // Open the selected run directly from its status.
-  function openLog(series: string, run?: string) {
-    show('terminal', series, run)
-  }
   const [isolated, isolate] = useState(true)
   const [closed, close] = useState<'exit' | 'start'>()
   const [sending, send] = useState(false)
+
   const { updated, status, setStatus, history, detail, error, forgetSeries } = useMonitoring(!!closed || sending, page === 'results')
+
   // Keep a single connection warning until polling recovers or the panel closes.
   useEffect(() => {
     if (!error || closed) return
@@ -79,22 +67,27 @@ export default function Dashboard({ dark, toggle }: { dark: boolean; toggle: () 
       description: 'Проверьте, запущена ли панель. Повторное подключение выполняется автоматически.',
       closable: false,
     })
+
     return () => notification.destroy('connection')
   }, [error, closed, notification])
+
   const busy = !status || status.busy || sending || !!error
   const prepared = status?.prepared
   const job = status?.job
   const running = status?.running
   const starting = job?.action === 'start' && job.exit === null
+
   // Leave the live view once the controller stops or a stale link opens.
   useEffect(() => {
     if (page !== 'monitoring' || !status || running || starting) return
     window.history.replaceState(null, '', '#overview')
     navigate(route())
   }, [page, status, running, starting])
+
   // Pin implicit archive choices so reloading a link cannot silently change the series.
   useEffect(() => {
     if (busy || !history.length || (page !== 'results' && page !== 'compare')) return
+
     const id = selected || history[0].id
     const params = new URLSearchParams({ id })
     if (page === 'compare') {
@@ -102,12 +95,15 @@ export default function Dashboard({ dark, toggle }: { dark: boolean; toggle: () 
       if (!second) return
       params.set('other', second)
     }
+
     if (!selected || (page === 'compare' && !other)) {
       window.history.replaceState(null, '', '#' + page + '?' + params)
       navigate(route())
     }
   }, [busy, history, page, selected, other])
+
   const previous = history.find((item) => item.id === prepared?.id)
+
   useEffect(() => {
     let ignore = false
     setPlan(undefined)
@@ -123,10 +119,38 @@ export default function Dashboard({ dark, toggle }: { dark: boolean; toggle: () 
           choose(defaultConfig)
         }
       })
+
     return () => {
       ignore = true
     }
   }, [config, revision])
+
+  // Confirm leaving a draft before publishing a shareable local link.
+  function show(next: Page, id?: string, extra?: string) {
+    const params = new URLSearchParams()
+    if (id) params.set('id', id)
+    if (extra) params.set(next === 'compare' ? 'other' : 'run', extra)
+    const hash = '#' + next + (params.toString() ? '?' + params : '')
+    if (hash === location.hash || (page === 'settings' && next === page && !id)) return
+
+    // Commit a navigation once the user has accepted any draft loss.
+    function go() {
+      window.history.pushState(null, '', hash)
+      setDirty(false)
+      navigate(route())
+      window.scrollTo(0, 0)
+    }
+
+    if (page === 'settings' && dirty) {
+      modal.confirm({ title: 'Выйти из настроек без сохранения?', okText: 'Выйти', onOk: go })
+    } else go()
+  }
+
+  // Open the selected run directly from its status.
+  function openLog(series: string, run?: string) {
+    show('terminal', series, run)
+  }
+
   // Submit an allowlisted action and release the page after isolated startup.
   async function run(action: string, series = prepared?.id) {
     send(true)
@@ -138,6 +162,7 @@ export default function Dashboard({ dark, toggle }: { dark: boolean; toggle: () 
         close('start')
         return
       }
+
       if (action === 'start' && isolated) notification.warning({ key: 'isolation', title: 'Изоляция не подтверждена. Проверьте журнал серии.' })
       setStatus((old) => old && { ...old, job: result, busy: true })
       show(action === 'start' && !isolated ? 'monitoring' : 'terminal')
@@ -147,7 +172,9 @@ export default function Dashboard({ dark, toggle }: { dark: boolean; toggle: () 
       send(false)
     }
   }
+
   const waiting = job?.exit === null && job.action !== 'start'
+
   // End the local dashboard without signalling a detached experiment.
   function exitDashboard() {
     modal.confirm({
@@ -169,6 +196,7 @@ export default function Dashboard({ dark, toggle }: { dark: boolean; toggle: () 
       },
     })
   }
+
   if (closed === 'exit')
     return (
       <Result
@@ -177,6 +205,7 @@ export default function Dashboard({ dark, toggle }: { dark: boolean; toggle: () 
         subTitle="Вкладку можно закрыть. Чтобы снова открыть панель, запустите ./scripts/start-dashboard.sh."
       />
     )
+
   if (closed)
     return (
       <Result
@@ -190,6 +219,7 @@ export default function Dashboard({ dark, toggle }: { dark: boolean; toggle: () 
         }
       />
     )
+
   const current = running === detail?.id ? detail : undefined
 
   return (
@@ -232,6 +262,7 @@ export default function Dashboard({ dark, toggle }: { dark: boolean; toggle: () 
                 window.history.replaceState(null, '', '#settings')
                 navigate(route())
               }
+
               localStorage.setItem('config', path)
               choose(path)
               reload((value) => value + 1)

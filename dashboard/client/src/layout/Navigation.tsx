@@ -69,8 +69,10 @@ export default function Navigation({
   children: React.ReactNode
 }) {
   const desktop = Grid.useBreakpoint().lg
+
   const [compact, setCompact] = useState(false)
   const [mobileOpen, setMobileOpen] = useState(false)
+
   const collapsed = desktop ? compact : !mobileOpen
   const menuAction = collapsed ? 'Развернуть меню' : 'Свернуть меню'
   const menu = [
@@ -79,6 +81,7 @@ export default function Navigation({
     { type: 'group' as const, label: 'Исследование', children: [item('results'), item('compare')] },
     { type: 'group' as const, label: 'Стенд', children: [item('settings'), item('checks'), item('terminal')] },
   ]
+
   return (
     <Layout style={{ minHeight: '100vh' }}>
       <Layout.Sider

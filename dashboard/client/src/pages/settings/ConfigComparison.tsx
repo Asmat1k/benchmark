@@ -6,12 +6,14 @@ import './ConfigComparison.css'
 // Identify each profile and reuse the editor's labels for ordinary fields.
 function fieldLabel(path: string) {
   const [, group, id, key] = path.split('.')
+
   if (group === 'profiles') {
     if (!id) return 'Порядок профилей'
     if (key === 'delay_ms') return `Профиль ${id} · задержка, мс`
     if (key === 'loss_pct') return `Профиль ${id} · потери, %`
     return `Профиль ${id}`
   }
+
   const field = path.split('.').at(-1)!
   return fields[field]?.[0] ?? field
 }
@@ -19,6 +21,7 @@ function fieldLabel(path: string) {
 // Group changes by editor section and keep both values visible on narrow screens.
 export default function ConfigComparison({ changes }: { changes: Change[] }) {
   const { token } = theme.useToken()
+
   if (!changes.length) return <Typography.Text type="secondary">Значения параметров совпадают с исходными.</Typography.Text>
 
   const groups = new Map<string, Change[]>()

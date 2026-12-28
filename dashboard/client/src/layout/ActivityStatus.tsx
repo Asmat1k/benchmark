@@ -15,6 +15,7 @@ function RunProgress({ current }: { current: Detail }) {
     .slice(-5)
     .reverse()
   const activeRun = current.runs.find((run) => run.status === 'running')
+
   return (
     <div style={{ maxHeight: '45vh', overflow: 'auto' }}>
       {current.finished} из {current.total} ·{' '}
@@ -73,6 +74,7 @@ export default function ActivityStatus({
 }) {
   const { notification } = App.useApp()
   const external = useRef<{ id: string; started?: number } | null>(null)
+
   const jobName =
     checks.find(([key]) => key === job?.action)?.[1] ||
     (job?.action === 'prepare'
@@ -82,6 +84,7 @@ export default function ActivityStatus({
         : job?.action === 'analyze' ? 'Повторный анализ' : 'Базовые проверки')
 
   useEffect(() => () => notification.destroy(activityKey), [notification])
+
   useEffect(() => {
     if (running && running !== job?.series) external.current = { id: running, started: job?.started }
     else if (external.current?.id === lastDeleted || external.current?.started !== job?.started) external.current = null
@@ -97,6 +100,7 @@ export default function ActivityStatus({
       if (!active) return
       sessionStorage.removeItem('dismissedJob')
     }
+
     const result = !active && history.find((item) => item.id === series)
     const exit = !external.current && job?.exit
     const failed = exit || (result && (result.analysis_failed || result.failed))
