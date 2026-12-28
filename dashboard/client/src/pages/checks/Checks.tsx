@@ -1,7 +1,7 @@
 import { Alert, App, Button, Card, Flex, Table, Tabs, Tag, Tooltip, Typography } from 'antd'
 import { Play } from 'lucide-react'
-import { request } from '../shared/api'
-import { checks } from '../shared/checks'
+import { request } from '../../shared/api'
+import { checks } from '../../shared/checks'
 
 export type Readiness = {
   checked_at: number

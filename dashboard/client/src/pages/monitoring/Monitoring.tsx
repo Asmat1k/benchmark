@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { Alert, Button, Card, Descriptions, Empty, Flex, Progress, Spin, Tag, Typography } from 'antd'
-import type { Detail } from '../shared/api'
-import { colors, profileLabel, seriesLabel } from '../shared/presentation'
+import type { Detail } from '../../shared/api'
+import { colors, profileLabel, seriesLabel } from '../../shared/presentation'
 import './monitoring.css'
 
 type Run = Detail['runs'][number]

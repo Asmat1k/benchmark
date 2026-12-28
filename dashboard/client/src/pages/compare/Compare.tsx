@@ -1,10 +1,10 @@
-import { SeriesStatus } from '../shared/SeriesStatus'
+import { SeriesStatus } from '../../shared/SeriesStatus'
 import { useState, useEffect } from 'react'
 import { Alert, Card, Empty, Flex, Select, Spin, Table, Tag, Typography } from 'antd'
-import { request, type Series } from '../shared/api'
-import { readNotes } from '../shared/notes'
-import { colors, profileLabel, seriesLabel } from '../shared/presentation'
-import { formatEstimate } from './results/analysis'
+import { request, type Series } from '../../shared/api'
+import { readNotes } from '../../shared/notes'
+import { colors, profileLabel, seriesLabel } from '../../shared/presentation'
+import { formatEstimate } from '../results/analysis'
 
 const labels = { Q_ms: 'p95 RTT, мс', S_pct: 'В срок, %', U_pct: 'Без ответа, %' }
 type Metric = Record<keyof typeof labels, { value: number | null; n: number }> & {

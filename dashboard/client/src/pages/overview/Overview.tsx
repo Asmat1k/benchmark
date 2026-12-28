@@ -1,13 +1,13 @@
-import { SeriesStatus } from '../shared/SeriesStatus'
-import { duration } from '../shared/duration'
-import type { Page } from '../shared/pages'
+import { SeriesStatus } from '../../shared/SeriesStatus'
+import { duration } from '../../shared/duration'
+import type { Page } from '../../shared/pages'
 import { Button, Card, Col, Flex, Row, Statistic, Table, Tag, Tooltip } from 'antd'
 import { ArrowRight, Settings2 } from 'lucide-react'
-import { Detail, Plan, Series, Status } from '../shared/api'
+import { Detail, Plan, Series, Status } from '../../shared/api'
 
-import { colors, seriesLabel } from '../shared/presentation'
-import { readNotes } from '../shared/notes'
-import type { Readiness } from './Checks'
+import { colors, seriesLabel } from '../../shared/presentation'
+import { readNotes } from '../../shared/notes'
+import type { Readiness } from '../checks/Checks'
 import './overview.css'
 
 type Step = { title: string; detail: string; action: string; page: Page }

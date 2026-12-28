@@ -1,11 +1,11 @@
-import { SeriesStatus, seriesState } from '../shared/SeriesStatus'
-import { seriesLabel } from '../shared/presentation'
+import { SeriesStatus, seriesState } from '../../shared/SeriesStatus'
+import { seriesLabel } from '../../shared/presentation'
 import { useState } from 'react'
 import { App, Button, Card, Flex, Input, Modal, Select, Table, Tooltip, Typography } from 'antd'
 import { Trash2 } from 'lucide-react'
-import { request, type Series } from '../shared/api'
-import { readNotes } from '../shared/notes'
-import { fileUrl } from './results/Files'
+import { request, type Series } from '../../shared/api'
+import { readNotes } from '../../shared/notes'
+import { fileUrl } from '../results/Files'
 
 const millisecondsPerMinute = 60_000
 

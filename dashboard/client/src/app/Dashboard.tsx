@@ -1,4 +1,4 @@
-import IsolationGuide from '../pages/IsolationGuide'
+import IsolationGuide from '../shared/IsolationGuide'
 import { seriesLabel } from '../shared/presentation'
 import { route, type Page } from '../shared/pages'
 import { lazy, Suspense, useEffect, useState } from 'react'
@@ -6,15 +6,15 @@ import { Alert, App, Result, Spin } from 'antd'
 import { Job, Plan, request } from '../shared/api'
 import Navigation from '../layout/Navigation'
 import ActivityStatus from '../layout/ActivityStatus'
-import Checks, { type Readiness } from '../pages/Checks'
-import Monitoring from '../pages/Monitoring'
-import Terminal from '../pages/Terminal'
-import Experiment from '../pages/Experiment'
-import Overview from '../pages/Overview'
+import Checks, { type Readiness } from '../pages/checks/Checks'
+import Monitoring from '../pages/monitoring/Monitoring'
+import Terminal from '../pages/terminal/Terminal'
+import Experiment from '../pages/experiment/Experiment'
+import Overview from '../pages/overview/Overview'
 import { useMonitoring } from './useMonitoring'
 
-const History = lazy(() => import('../pages/History'))
-const Compare = lazy(() => import('../pages/Compare'))
+const History = lazy(() => import('../pages/history/History'))
+const Compare = lazy(() => import('../pages/compare/Compare'))
 const Config = lazy(() => import('../pages/settings/Config'))
 const Results = lazy(() => import('../pages/results/Results'))
 const defaultConfig = 'configs/benchmark.yaml'

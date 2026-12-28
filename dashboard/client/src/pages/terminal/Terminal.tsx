@@ -1,7 +1,7 @@
-import { seriesLabel } from '../shared/presentation'
+import { seriesLabel } from '../../shared/presentation'
 import { useEffect, useRef, useState } from 'react'
 import { Alert, App, Button, Card, Checkbox, Flex, Input, Select, Tooltip, Typography } from 'antd'
-import { Job, Series, Detail, request } from '../shared/api'
+import { Job, Series, Detail, request } from '../../shared/api'
 const logLimit = 200000
 const logInterval = 5000
 const failure = /\b(error|fatal|panic|failed|exception|timeout|traceback)\b|ошибк/i

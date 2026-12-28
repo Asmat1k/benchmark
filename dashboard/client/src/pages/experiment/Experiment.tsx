@@ -1,13 +1,13 @@
-import IsolationGuide from './IsolationGuide'
+import IsolationGuide from '../../shared/IsolationGuide'
 import { useEffect, useState } from 'react'
 import { Alert, App, Button, Card, Descriptions, Empty, Flex, Radio, Table, Typography } from 'antd'
 import { Play } from 'lucide-react'
-import { request, type Status, type Plan, type Series } from '../shared/api'
-import { duration, estimate } from '../shared/duration'
-import type { Page } from '../shared/pages'
-import { profileLabel, seriesLabel } from '../shared/presentation'
-import { fields } from './settings/fields'
-import PlanWarnings from './settings/PlanWarnings'
+import { request, type Status, type Plan, type Series } from '../../shared/api'
+import { duration, estimate } from '../../shared/duration'
+import type { Page } from '../../shared/pages'
+import { profileLabel, seriesLabel } from '../../shared/presentation'
+import { fields } from '../settings/fields'
+import PlanWarnings from '../settings/PlanWarnings'
 
 type Change = { key: string; snapshot: unknown; selected: unknown }
 type Comparison = { id: string; plan: Plan; changes: Change[]; warning?: string }
