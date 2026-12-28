@@ -1,7 +1,8 @@
 import { SeriesStatus, seriesState } from '../shared/SeriesStatus'
 import { seriesLabel } from '../shared/presentation'
 import { useState } from 'react'
-import { App, Button, Card, Flex, Input, Modal, Select, Table, Typography } from 'antd'
+import { App, Button, Card, Flex, Input, Modal, Select, Table, Tooltip, Typography } from 'antd'
+import { Trash2 } from 'lucide-react'
 import type { Series } from '../shared/api'
 import { isHidden, readNotes, setHidden } from '../shared/notes'
 import { fileUrl } from './results/Files'
@@ -164,17 +165,31 @@ export default function History({ history, open, repeat, compare, openLog }: Pro
                   <Button size="small" onClick={() => repeat(row.id)}>
                     Создать по образцу
                   </Button>
-                  {showHidden ? (
+                  {showHidden && (
                     <Button size="small" onClick={() => changeVisibility(row.id, false)}>Вернуть в историю</Button>
-                  ) : (
-                    <Button size="small" danger onClick={() => {
-                      setConfirmation('')
-                      setTarget({ id: row.id, name: row.name || seriesLabel(row.id) })
-                    }}>
-                      Скрыть из истории
-                    </Button>
                   )}
                 </Flex>
+              ),
+            },
+            {
+              key: 'hide',
+              hidden: showHidden,
+              width: 64,
+              align: 'right',
+              fixed: 'right',
+              render: (_, row) => (
+                <Tooltip title="Скрыть из истории">
+                  <Button
+                    type="text"
+                    danger
+                    aria-label="Скрыть из истории"
+                    icon={<Trash2 size={17} />}
+                    onClick={() => {
+                      setConfirmation('')
+                      setTarget({ id: row.id, name: row.name || seriesLabel(row.id) })
+                    }}
+                  />
+                </Tooltip>
               ),
             },
           ]}
