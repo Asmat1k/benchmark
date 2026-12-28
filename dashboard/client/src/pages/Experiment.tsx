@@ -1,8 +1,9 @@
+import IsolationGuide from './IsolationGuide'
 import { useEffect, useState } from 'react'
 import { Alert, App, Button, Card, Descriptions, Empty, Flex, Radio, Table, Typography } from 'antd'
 import { Play } from 'lucide-react'
 import { request, type Status, type Plan, type Series } from '../shared/api'
-import { duration } from '../shared/duration'
+import { duration, estimate } from '../shared/duration'
 import type { Page } from '../shared/pages'
 import { profileLabel, seriesLabel } from '../shared/presentation'
 import { fields } from './settings/fields'
@@ -67,6 +68,33 @@ export default function Experiment({
       cancelled = true
     }
   }, [config, id, busy, blocked])
+
+  // Estimate the remaining work from the prepared snapshot at confirmation time.
+  function confirmStart() {
+    if (!prepared || !comparison) return
+    const remaining = previous ? previous.total - previous.finished : comparison.plan.runs
+    const seconds = remaining * comparison.plan.estimated_run_seconds
+    const now = Date.now()
+    const finish = now + seconds * 1000
+    const limit = previous?.deadline_utc ? Date.parse(previous.deadline_utc) : now + prepared.budget * 1000
+    modal.confirm({
+      title: action + '?',
+      width: 580,
+      content: (
+        <Flex vertical gap="middle">
+          <span>Снимок серии {seriesLabel(prepared.id)} · Осталось прогонов {remaining}</span>
+          <div>
+            По плану ≈ {estimate(seconds)}. Если начать сейчас, ориентир окончания сбора — {new Date(finish).toLocaleString('ru')}.
+            Запуск контейнеров, проверки и анализ займут дополнительное время.
+          </div>
+          {finish >= limit && <Alert type="warning" title="Бюджета может не хватить на все прогоны." />}
+          {isolated ? <IsolationGuide id={prepared.id} /> : 'Наблюдение создаёт дополнительную нагрузку.'}
+        </Flex>
+      ),
+      okText: action,
+      onOk: () => run('start'),
+    })
+  }
 
   // Confirm replacement of the only series available for launch through the dashboard.
   function prepare() {
@@ -161,12 +189,7 @@ export default function Experiment({
                 type="primary"
                 icon={<Play size={16} />}
                 disabled={busy || !!blocked || !comparison}
-                onClick={() => modal.confirm({
-                  title: action + '?',
-                  content: `Будет использован снимок серии ${seriesLabel(prepared.id)}. ${isolated ? 'Панель отключится после запуска контроллера.' : 'Наблюдение создаёт дополнительную нагрузку.'}`,
-                  okText: action,
-                  onOk: () => run('start'),
-                })}
+                onClick={confirmStart}
               >
                 {action}
               </Button>

@@ -1,3 +1,4 @@
+import IsolationGuide from '../pages/IsolationGuide'
 import { seriesLabel } from '../shared/presentation'
 import { route, type Page } from '../shared/pages'
 import { lazy, Suspense, useEffect, useState } from 'react'
@@ -170,8 +171,7 @@ export default function Dashboard({ dark, toggle }: { dark: boolean; toggle: () 
         subTitle={
           <>
             Серия {prepared && seriesLabel(prepared.id)}. Подтверждён только запуск контроллера. Допуск ещё может завершиться ошибкой.
-            <p>Журнал — results/main/{prepared?.id}/overnight.log</p>
-            Закройте вкладку. Для возврата запустите ./dashboard/start.sh.
+            {prepared && <IsolationGuide id={prepared.id} />}
           </>
         }
       />
