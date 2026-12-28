@@ -3,7 +3,7 @@ import { seriesLabel } from '../shared/presentation'
 import { useState } from 'react'
 import { App, Button, Card, Flex, Input, Modal, Select, Table, Typography } from 'antd'
 import type { Series } from '../shared/api'
-import { readNotes } from '../shared/notes'
+import { isHidden, readNotes, setHidden } from '../shared/notes'
 import { fileUrl } from './results/Files'
 
 const millisecondsPerMinute = 60_000
@@ -22,13 +22,30 @@ export default function History({ history, open, repeat, compare, openLog }: Pro
   const [query, search] = useState('')
   const [filter, setFilter] = useState('')
   const [draft, edit] = useState<{ id: string; name: string; notes: string }>()
+  const [target, setTarget] = useState<{ id: string; name: string }>()
+  const [confirmation, setConfirmation] = useState('')
+  const [showHidden, setShowHidden] = useState(false)
+  const hidden = new Set(history.filter(({ id }) => isHidden(id)).map(({ id }) => id))
   const rows = history
+    .filter(({ id }) => hidden.has(id) === showHidden)
     .map((series) => ({ ...series, ...readNotes(series.id) }))
     .filter(
       (series) =>
         (!filter || seriesState(series) === filter) &&
         [series.id, seriesLabel(series.id), series.name, series.notes].join(' ').toLowerCase().includes(query.trim().toLowerCase()),
     )
+  // Require the displayed name before hiding and allow direct restoration.
+  function changeVisibility(id: string, hide: boolean) {
+    if (hide && (!target || confirmation !== target.name)) return
+    try {
+      setHidden(id, hide)
+      if (!hide) setShowHidden(false)
+      setTarget(undefined)
+    } catch {
+      message.error('Браузер не смог сохранить изменения истории.')
+    }
+  }
+
   // Persist only explicit edits to this series.
   function save() {
     if (!draft) return
@@ -63,6 +80,11 @@ export default function History({ history, open, repeat, compare, openLog }: Pro
               label: value || 'Все состояния',
             }))}
           />
+          {hidden.size > 0 && (
+            <Button onClick={() => setShowHidden(!showHidden)}>
+              {showHidden ? 'Вернуться к истории' : `Скрытые серии (${hidden.size})`}
+            </Button>
+          )}
         </Flex>
         <Table
           rowKey="id"
@@ -142,12 +164,42 @@ export default function History({ history, open, repeat, compare, openLog }: Pro
                   <Button size="small" onClick={() => repeat(row.id)}>
                     Создать по образцу
                   </Button>
+                  {showHidden ? (
+                    <Button size="small" onClick={() => changeVisibility(row.id, false)}>Вернуть в историю</Button>
+                  ) : (
+                    <Button size="small" danger onClick={() => {
+                      setConfirmation('')
+                      setTarget({ id: row.id, name: row.name || seriesLabel(row.id) })
+                    }}>
+                      Скрыть из истории
+                    </Button>
+                  )}
                 </Flex>
               ),
             },
           ]}
         />
       </Flex>
+      {target && (
+        <Modal
+          open
+          title="Скрыть серию из истории?"
+          okText="Скрыть серию"
+          okButtonProps={{ danger: true, disabled: confirmation !== target.name }}
+          onOk={() => changeVisibility(target.id, true)}
+          onCancel={() => setTarget(undefined)}
+        >
+          <p>Серия исчезнет из истории и обзора в этом браузере. Данные и заметки сохранятся.
+            Вернуть запись можно в разделе «Скрытые серии».</p>
+          <p>Для подтверждения введите <strong style={{ whiteSpace: 'pre-wrap' }}>{target.name}</strong></p>
+          <Input
+            aria-label="Название серии для подтверждения"
+            autoComplete="off"
+            value={confirmation}
+            onChange={(event) => setConfirmation(event.target.value)}
+          />
+        </Modal>
+      )}
       {draft && (
         <Modal open title={seriesLabel(draft.id)} okText="Сохранить" onOk={save} onCancel={() => edit(undefined)}>
           <Flex vertical gap={12}>

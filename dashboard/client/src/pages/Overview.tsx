@@ -6,7 +6,7 @@ import { ArrowRight, Settings2 } from 'lucide-react'
 import { Detail, Plan, Series, Status } from '../shared/api'
 
 import { colors, seriesLabel } from '../shared/presentation'
-import { readNotes } from '../shared/notes'
+import { isHidden, readNotes } from '../shared/notes'
 import type { Readiness } from './Checks'
 import './overview.css'
 
@@ -200,7 +200,7 @@ export default function Overview({
       >
         <Table
           rowKey="id"
-          dataSource={history.slice(0, 5)}
+          dataSource={history.filter((item) => !isHidden(item.id)).slice(0, 5)}
           pagination={false}
           scroll={{ x: 630 }}
           columns={[
